@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TikTok Shop Automation</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header class="sidepanel-header">
+    <h1>🛠️ TikTok Shop Automation</h1>
+  </header>
+
+  <nav class="tab-nav" role="tablist" aria-label="เมนูหลัก">
+    <button class="tab-button active" data-tab="pull" role="tab" aria-selected="true" aria-controls="tab-pull">
+      <span class="tab-icon" aria-hidden="true">📦</span>
+      <span class="tab-label">Pull Data</span>
+    </button>
+    <button class="tab-button" data-tab="flow" role="tab" aria-selected="false" aria-controls="tab-flow">
+      <span class="tab-icon" aria-hidden="true">🎨</span>
+      <span class="tab-label">Flow Automation</span>
+    </button>
+    <button class="tab-button" data-tab="video" role="tab" aria-selected="false" aria-controls="tab-video">
+      <span class="tab-icon" aria-hidden="true">🎬</span>
+      <span class="tab-label">Video Gen</span>
+    </button>
+    <button class="tab-button" data-tab="settings" role="tab" aria-selected="false" aria-controls="tab-settings">
+      <span class="tab-icon" aria-hidden="true">⚙️</span>
+      <span class="tab-label">Settings</span>
+    </button>
+  </nav>
+
+  <main class="tab-content">
+    <!-- Tab 1: Pull Products -->
+    <section id="tab-pull" class="tab-pane active" role="tabpanel" aria-labelledby="tab-pull-label">
+      <div class="pane-content">
+        <h2 id="tab-pull-label">📦 Pull Data from TikTok</h2>
+        <p class="pane-description">
+          Scrape products from TikTok Shop Product Modal
+        </p>
+
+        <div class="info-box" role="note">
+          <p class="info-text">📦 จะดึงสินค้าจาก <strong>My shop</strong> tab เท่านั้น</p>
+        </div>
+
+        <div class="status-box">
+          <div class="status-header">Status</div>
+          <div class="status-content" id="pull-status" role="status" aria-live="polite">
+            <span class="status-text">Ready to pull</span>
+          </div>
+        </div>
+
+        <div class="action-buttons">
+          <button id="btn-pull" class="btn btn-primary" aria-label="ดึงสินค้าจาก TikTok">
+            <span class="btn-icon" aria-hidden="true">🔄</span>
+            <span class="btn-label">Pull Products</span>
+          </button>
+        </div>
+
+        <!-- Result Box -->
+        <div class="result-box" id="pull-result" style="display: none;" role="region" aria-label="ผลลัพธ์">
+          <div class="result-header">Results</div>
+          <div class="result-content">
+            <div class="result-stats-single">
+              <div class="stat-single">
+                <span class="stat-value" id="stat-products">0</span>
+                <span class="stat-label">Products</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Product List Container -->
+        <div id="product-list-container" style="display: none;" role="region" aria-label="เลือกสินค้าที่จะนำเข้า">
+          <!-- Selection Controls -->
+          <div class="selection-controls">
+            <button id="btn-select-all" class="btn-text" aria-label="เลือกทั้งหมด">☑ Select All</button>
+            <button id="btn-clear-all" class="btn-text" aria-label="ยกเลิกการเลือกทั้งหมด">☐ Clear All</button>
+            <span class="selection-counter" aria-live="polite">Selected: 0/0</span>
+          </div>
+
+          <!-- Global Character Upload Zone -->
+          <div class="upload-zone-container">
+            <div class="upload-zone" id="character-upload-zone" role="button" tabindex="0" aria-label="อัปโหลดรูปตัวละคร ลากไฟล์มาวางหรือคลิกเพื่อเลือกไฟล์">
+              <div class="upload-zone-content">
+                <div class="upload-zone-icon" aria-hidden="true">📎</div>
+                <div class="upload-zone-text">
+                  <strong>Drag character image here</strong><br>
+                  <span>or click to browse</span>
+                </div>
+                <div class="upload-zone-hint">
+                  Supports: PNG, JPG with transparency
+                </div>
+              </div>
+              <input type="file" id="character-file-input" accept="image/png,image/jpeg,image/webp" style="display: none;" aria-label="เลือกไฟล์รูปตัวละคร">
+            </div>
+
+            <!-- Character Preview -->
+            <div id="character-preview" class="character-preview" style="display: none;" role="region" aria-label="ตัวอย่างรูปตัวละคร">
+              <div class="character-preview-header">
+                <span>Character Image</span>
+                <button class="btn-icon-only" id="btn-remove-character" title="Remove" aria-label="ลบรูปตัวละคร">✕</button>
+              </div>
+              <div class="character-preview-image">
+                <img id="character-preview-img" src="" alt="ตัวอย่างรูปตัวละครที่อัปโหลด">
+              </div>
+              <div class="character-preview-footer">
+                <span id="character-filename" class="character-filename"></span>
+                <button class="btn-text" id="btn-change-character" aria-label="เปลี่ยนรูปตัวละคร">Change</button>
+              </div>
+            </div>
+
+            <div class="info-text" role="note">
+              ⓘ Applied to ALL selected products. You can edit per-product later.
+            </div>
+          </div>
+
+          <!-- Product List -->
+          <div id="product-list" class="product-list" role="list" aria-label="รายการสินค้า">
+            <!-- Products will be rendered here dynamically -->
+          </div>
+
+          <!-- Import Button -->
+          <div class="action-buttons">
+            <button id="btn-import" class="btn btn-primary" disabled aria-label="นำเข้าสินค้าที่เลือก">
+              <span class="btn-icon" aria-hidden="true">📥</span>
+              <span class="btn-label">Select Products to Import</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Flow Projects (Feature C) -->
+    <section id="tab-flow" class="tab-pane" role="tabpanel" aria-labelledby="tab-flow-label">
+      <div class="pane-content">
+        <h2 id="tab-flow-label">🎨 Flow Automation</h2>
+        <p class="pane-description">
+          Automate Google Flow project creation for product images
+        </p>
+
+        <!-- Stats Section -->
+        <div class="stats-row">
+          <div class="stat-card">
+            <span class="stat-value" id="flow-products-count">0</span>
+            <span class="stat-label">Products with Prompts</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value" id="flow-completed-count">0</span>
+            <span class="stat-label">Flow Projects Created</span>
+          </div>
+        </div>
+
+        <!-- Product List -->
+        <div id="flow-product-list" class="flow-product-list" role="list" aria-label="สินค้าที่จะสร้าง Flow Projects">
+          <div class="placeholder">
+            <p>No products with prompts yet</p>
+            <p>Complete Tab 1 first to generate AI prompts</p>
+          </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="action-buttons">
+          <button id="btn-create-flow" class="btn btn-primary" disabled aria-label="สร้าง Google Flow Projects">
+            <span class="btn-icon" aria-hidden="true">🎨</span>
+            <span class="btn-label">Create Flow Projects</span>
+          </button>
+          <button id="btn-stop-flow" class="btn btn-danger" style="display: none;" aria-label="หยุดการสร้าง Flow Projects">
+            <span class="btn-icon" aria-hidden="true">⏹</span>
+            <span class="btn-label">Stop</span>
+          </button>
+        </div>
+
+        <!-- Progress Section -->
+        <div id="flow-progress-section" class="progress-section" style="display: none;" role="region" aria-live="polite">
+          <div class="progress-header">
+            <span class="progress-label" id="flow-progress-label">Creating Flow projects...</span>
+            <span class="progress-count" id="flow-progress-count">0/0</span>
+          </div>
+          <div class="progress-bar-container">
+            <div class="progress-bar" id="flow-progress-bar" style="width: 0%;"></div>
+          </div>
+          <div class="progress-status" id="flow-progress-status" role="status">
+            Initializing...
+          </div>
+        </div>
+      </div>
+    </section>
+
+    </section>
+
+    <!-- Tab 4: Video Automation (Feature D) -->
+    <section id="tab-video" class="tab-pane" role="tabpanel" aria-labelledby="tab-video-label">
+      <div class="pane-content">
+        <h2 id="tab-video-label">🎬 Video Generation</h2>
+        <p class="pane-description">
+          Generate Lip-Sync videos from Flow images via AI Studio
+        </p>
+
+        <!-- Stats Section -->
+        <div class="stats-row">
+          <div class="stat-card">
+            <span class="stat-value" id="video-products-count">0</span>
+            <span class="stat-label">Ready for Video</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value" id="video-completed-count">0</span>
+            <span class="stat-label">Videos Created</span>
+          </div>
+        </div>
+
+        <!-- Product List -->
+        <div id="video-product-list" class="flow-product-list" role="list">
+          <div class="placeholder">
+            <p>No images ready.</p>
+          </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="action-buttons">
+          <button id="btn-create-video" class="btn btn-primary" disabled>
+            <span class="btn-icon">🎬</span>
+            <span class="btn-label">Start Video Batch</span>
+          </button>
+          <button id="btn-stop-video" class="btn btn-danger" disabled>
+            <span class="btn-icon">⏹</span>
+            <span class="btn-label">Stop</span>
+          </button>
+        </div>
+
+        <!-- Progress Section -->
+        <div id="video-progress-section" class="progress-section" style="display: none;">
+          <div class="progress-header">
+            <span class="progress-label">Generating videos...</span>
+            <span class="progress-count" id="video-progress-count">0/0</span>
+          </div>
+          <div class="progress-bar-container">
+            <div class="progress-bar" id="video-progress-bar" style="width: 0%;"></div>
+          </div>
+          <div class="progress-status" id="video-progress-status">Initializing...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Settings -->
+    <section id="tab-settings" class="tab-pane" role="tabpanel" aria-labelledby="tab-settings-label">
+      <div class="pane-content">
+        <h2 id="tab-settings-label">⚙️ Settings</h2>
+        <p class="pane-description">
+          Configure your API keys and preferences
+        </p>
+
+        <!-- API Configuration Section -->
+        <div class="settings-section">
+          <h3>🔑 API Configuration</h3>
+
+          <div class="form-group">
+            <label for="api-key-input">OpenAI API Key</label>
+            <div class="api-key-input-group">
+              <input type="password" id="api-key-input" class="api-key-input"
+                     placeholder="sk-..." autocomplete="off">
+              <button id="btn-toggle-key" class="btn-icon-only" title="Show/Hide" aria-label="Toggle API key visibility">👁️</button>
+            </div>
+            <p class="help-text">
+              ⓘ Your API key is stored locally in your browser. Never shared.
+              <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Get your key →</a>
+            </p>
+          </div>
+
+          <div class="form-group">
+            <label for="model-select">Model</label>
+            <select id="model-select" class="form-select">
+              <option value="gpt-4o-mini" selected>gpt-4o-mini (Recommended - $0.15/1M tokens)</option>
+              <option value="gpt-4o">gpt-4o (More capable - $2.50/1M tokens)</option>
+              <option value="gpt-3.5-turbo">gpt-3.5-turbo (Legacy - $0.50/1M tokens)</option>
+            </select>
+          </div>
+
+          <div class="settings-actions">
+            <button id="btn-save-settings" class="btn btn-primary" aria-label="Save settings">
+              <span class="btn-icon">💾</span>
+              <span class="btn-label">Save Settings</span>
+            </button>
+            <button id="btn-test-api" class="btn btn-secondary" aria-label="Test API connection">
+              <span class="btn-icon">🧪</span>
+              <span class="btn-label">Test Connection</span>
+            </button>
+          </div>
+
+          <!-- Phase 3: API Key Change Warning -->
+          <div id="api-key-warning" style="display: none;" role="alert" aria-live="polite">
+            <!-- Warning will be shown here -->
+          </div>
+
+          <button id="btn-reload-extension" class="btn btn-warning" style="display: none;" aria-label="Reload extension to apply new API key">
+            <span class="btn-icon">🔄</span>
+            <span class="btn-label">Reload Extension</span>
+          </button>
+
+          <div class="settings-status" id="settings-status" role="status" aria-live="polite">
+            <!-- Status messages will appear here -->
+          </div>
+        </div>
+
+        <!-- Usage Stats Section -->
+        <div class="settings-section">
+          <h3>📊 Usage Stats</h3>
+          <div class="usage-stats">
+            <div class="usage-stat">
+              <span class="usage-label">Tokens Used</span>
+              <span class="usage-value" id="stat-tokens">0</span>
+            </div>
+            <div class="usage-stat">
+              <span class="usage-label">Requests</span>
+              <span class="usage-value" id="stat-requests">0</span>
+            </div>
+            <div class="usage-stat">
+              <span class="usage-label">Est. Cost</span>
+              <span class="usage-value" id="stat-cost">$0.0000</span>
+            </div>
+            <div class="usage-stat">
+              <span class="usage-label">Last Used</span>
+              <span class="usage-value" id="stat-last-used">Never</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Instructions Section -->
+        <div class="settings-section">
+          <h3>ℹ️ How to get your API key</h3>
+          <ol class="instructions-list">
+            <li>Go to <a href="https://platform.openai.com" target="_blank" rel="noopener noreferrer">platform.openai.com</a></li>
+            <li>Create an account or sign in</li>
+            <li>Navigate to API → Create new secret key</li>
+            <li>Copy and paste it above</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="sidepanel-footer">
+    <div class="auto-mode-toggle">
+      <label class="switch">
+        <input type="checkbox" id="auto-mode" aria-label="เปิดโหมดอัตโนมัติ">
+        <span class="slider"></span>
+      </label>
+      <span class="auto-mode-label">Auto Mode</span>
+    </div>
+  </footer>
+
+  <!-- CORE UTILITIES (factory function style) -->
+  <!-- FIXED: Use ../../ to go up from ui/sidepanel/ to root -->
+  <script src="../../core/logger.js"></script>
+  <script src="../../core/storage.js"></script>
+  <script src="../../core/dom.js"></script>
+
+  <!-- FEATURE B SCRIPTS -->
+  <script src="../../features/feature-b-gen-compose/openai-client.js"></script>
+  <script src="../../features/feature-b-gen-compose/prompt-builder.js"></script>
+  <script src="../../features/feature-b-gen-compose/content-generator.js"></script>
+
+  <!-- UI COMPONENTS -->
+  <script src="product-list.js"></script>
+  <script src="character-upload.js"></script>
+  <script src="flow-tab.js"></script>
+  <script src="video-tab.js"></script>
+  <script src="settings.js"></script>
+
+  <!-- MAIN ENTRY POINT -->
+  <script src="index.js"></script>
+</body>
+</html>

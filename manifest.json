@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "TikTok Shop Automation",
+  "version": "1.0.0",
+  "description": "Automation tool for TikTok Shop sellers - Pull products, create Flow projects, generate videos, and post to TikTok",
+  "permissions": [
+    "sidePanel",
+    "storage",
+    "tabs",
+    "scripting",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://www.tiktok.com/*",
+    "https://labs.google/*"
+  ],
+  "side_panel": {
+    "default_path": "ui/sidepanel/sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.tiktok.com/tiktokstudio/*"],
+      "js": ["content/tiktok-content-script.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://labs.google/*"],
+      "js": [
+        "core/logger.js",
+        "core/dom.js",
+        "features/feature-c-google-flow/human-behavior.js",
+        "features/feature-c-google-flow/flow-state-machine.js",
+        "features/feature-c-google-flow/flow-content-script.js"
+      ],
+      "matches": ["https://labs.google/*"]
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "features/feature-c-google-flow/human-behavior.js",
+        "features/feature-c-google-flow/flow-state-machine.js",
+        "features/feature-c-google-flow/flow-content-script.js"
+      ],
+      "matches": ["https://labs.google/*"]
+    }
+  ],
+  "action": {
+    "default_title": "TikTok Shop Automation"
+  }
+}
