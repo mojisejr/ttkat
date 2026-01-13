@@ -126,13 +126,13 @@ async function executeState(state, data = {}) {
         }
         break;
       case FLOW_STATES.FILL_IMAGES:
-        await window.ImageService.handleFillImages(data);
+        await window.SharedHandlers.handleFillImages(data);
         break;
       case FLOW_STATES.FILL_PROMPT:
-        await window.ImageService.handleFillPrompt(data);
+        await window.SharedHandlers.handleFillPrompt(data);
         break;
       case FLOW_STATES.GENERATE:
-        await window.ImageService.handleImageGenerate(data);
+        await window.SharedHandlers.handleGenerate(data);
         break;
       case FLOW_STATES.WAIT_RESULT:
         // Route based on mode

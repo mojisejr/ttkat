@@ -1767,6 +1767,44 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
 }
 
 // ============================================================================
+// ENTRY POINT - Route START state to Image or Video Service
+// ============================================================================
+
+/**
+ * Entry Point Router - Routes START state to Image or Video
+ * This function decides which path to take based on currentMode
+ * 
+ * @param {Object} data - State data including mode
+ */
+async function handleStartState(data) {
+  log('handleStartState called with mode:', 'FlowContentScript', 'info', { mode: data?.mode });
+  
+  // This will be called by State Machine for START state
+  // It routes to appropriate service based on mode
+  if (data?.mode === 'video') {
+    // Video service handles video-specific START
+    if (window.VideoService?.handleVideoStart) {
+      return await window.VideoService.handleVideoStart(data);
+    } else {
+      throw new Error('VideoService.handleVideoStart not available');
+    }
+  } else {
+    // Image service handles both image and default START
+    if (window.ImageService?.handleImageStart) {
+      return await window.ImageService.handleImageStart(data);
+    } else {
+      throw new Error('ImageService.handleImageStart not available');
+    }
+  }
+}
+
+// Export entry point to global scope
+if (typeof window !== 'undefined') {
+  window.handleStartState = handleStartState;
+  log('Entry point handleStartState() exported', 'FlowContentScript', 'info');
+}
+
+// ============================================================================
 // EXPORTS - Helper functions for other modules
 // ============================================================================
 
