@@ -73,11 +73,9 @@ const IMAGE_SELECTORS = {
 // STATE TRACKING - Image Upload Progress
 // ============================================================================
 
-const UPLOAD_STATE_KEY = 'googleFlow_imageUploadState';
-
 function getUploadedImages() {
   try {
-    const stored = sessionStorage.getItem(UPLOAD_STATE_KEY);
+    const stored = sessionStorage.getItem(window.FlowSchema.STORAGE_KEYS.IMAGE_UPLOAD);
     if (stored) return JSON.parse(stored);
   } catch (error) {
     log('Failed to parse upload state', 'ImageService', 'warn', { error: error.message });
@@ -87,7 +85,7 @@ function getUploadedImages() {
 
 function setUploadedImages(state) {
   try {
-    sessionStorage.setItem(UPLOAD_STATE_KEY, JSON.stringify(state));
+    sessionStorage.setItem(window.FlowSchema.STORAGE_KEYS.IMAGE_UPLOAD, JSON.stringify(state));
     log('Upload state saved', 'ImageService', 'debug', state);
   } catch (error) {
     log('Failed to save upload state', 'ImageService', 'warn', { error: error.message });
@@ -96,7 +94,7 @@ function setUploadedImages(state) {
 
 function clearUploadState() {
   try {
-    sessionStorage.removeItem(UPLOAD_STATE_KEY);
+    sessionStorage.removeItem(window.FlowSchema.STORAGE_KEYS.IMAGE_UPLOAD);
     log('Upload state cleared', 'ImageService', 'debug');
   } catch (error) {
     log('Failed to clear upload state', 'ImageService', 'warn', { error: error.message });

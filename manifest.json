@@ -31,8 +31,8 @@
       "js": [
         "core/logger.js",
         "core/utils.js",
-        "core/schema.js",
         "core/dom.js",
+        "features/google-flow/core/schema.js",
         "features/google-flow/human-behavior.js",
         "features/google-flow/services/image-gen.js",
         "features/google-flow/services/video-gen.js",

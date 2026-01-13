@@ -131,17 +131,12 @@ const SELECTORS = {
 // ============================================================================
 
 /**
- * Storage key for upload state
- */
-const UPLOAD_STATE_KEY = 'googleFlow_uploadState';
-
-/**
  * Get uploaded images state from sessionStorage
  * @returns {Object} { character: boolean, product: boolean }
  */
 function getUploadedImages() {
   try {
-    const stored = sessionStorage.getItem(UPLOAD_STATE_KEY);
+    const stored = sessionStorage.getItem(window.FlowSchema.STORAGE_KEYS.BASE_UPLOAD);
     if (stored) {
       return JSON.parse(stored);
     }
@@ -157,7 +152,7 @@ function getUploadedImages() {
  */
 function setUploadedImages(state) {
   try {
-    sessionStorage.setItem(UPLOAD_STATE_KEY, JSON.stringify(state));
+    sessionStorage.setItem(window.FlowSchema.STORAGE_KEYS.BASE_UPLOAD, JSON.stringify(state));
     log('Upload state saved', 'FlowContentScript', 'debug', state);
   } catch (error) {
     log('Failed to save upload state', 'FlowContentScript', 'warn', { error: error.message });
@@ -169,7 +164,7 @@ function setUploadedImages(state) {
  */
 function clearUploadState() {
   try {
-    sessionStorage.removeItem(UPLOAD_STATE_KEY);
+    sessionStorage.removeItem(window.FlowSchema.STORAGE_KEYS.BASE_UPLOAD);
     log('Upload state cleared', 'FlowContentScript', 'debug');
   } catch (error) {
     log('Failed to clear upload state', 'FlowContentScript', 'warn', { error: error.message });
