@@ -30,20 +30,22 @@
       "matches": ["https://labs.google/*"],
       "js": [
         "core/logger.js",
+        "core/utils.js",
+        "core/schema.js",
         "core/dom.js",
-        "features/feature-c-google-flow/human-behavior.js",
-        "features/feature-c-google-flow/flow-state-machine.js",
-        "features/feature-c-google-flow/flow-content-script.js"
+        "features/google-flow/human-behavior.js",
+        "features/google-flow/flow-state-machine.js",
+        "features/google-flow/flow-content-script.js"
       ],
-      "matches": ["https://labs.google/*"]
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
       "resources": [
-        "features/feature-c-google-flow/human-behavior.js",
-        "features/feature-c-google-flow/flow-state-machine.js",
-        "features/feature-c-google-flow/flow-content-script.js"
+        "features/google-flow/human-behavior.js",
+        "features/google-flow/flow-state-machine.js",
+        "features/google-flow/flow-content-script.js"
       ],
       "matches": ["https://labs.google/*"]
     }

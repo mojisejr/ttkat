@@ -211,6 +211,14 @@ function getCurrentState() {
 }
 
 /**
+ * Get current mode
+ * @returns {string} - 'image' or 'video'
+ */
+function getCurrentMode() {
+  return currentMode;
+}
+
+/**
  * Initialize state machine
  * @param {Object} product - Product to process
  * @param {string} mode - 'image' or 'video'
@@ -435,6 +443,21 @@ async function handleFillPromptState(data) {
   await sleep(500 + Math.random() * 500);
   await randomScroll();
   await thinkingPause(800, 2000);
+
+  // 🔧 FIX: Ensure Settings are Configured (Portrait Mode)
+  log('Configuring settings (Portrait, 1 image)...', 'FlowStateMachine', 'info');
+  try {
+     // Access the function from the window.flowAutomation scope
+     if (typeof window.flowAutomation?.configureSettings === 'function') {
+         // Configure: Portrait (9:16), 1 Image
+         await window.flowAutomation.configureSettings('Portrait', '1');
+     } else {
+         log('configureSettings function not found, skipping', 'FlowStateMachine', 'warn');
+     }
+  } catch (error) {
+     log(`Settings configuration warning: ${error.message}`, 'FlowStateMachine', 'warn');
+     // Continue even if settings fail
+  }
 
   transitionTo(FLOW_STATES.GENERATE);
 }
@@ -885,6 +908,7 @@ if (typeof module !== 'undefined' && module.exports) {
     isValidTransition,
     getCurrentState,
     getCurrentProduct,
+    getCurrentMode,
     setCurrentProduct,
     initializeStateMachine,
     resetStateMachine,

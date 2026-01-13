@@ -103,6 +103,16 @@ const SELECTORS = {
     'progress'
   ],
 
+  // Generated video result (Frames to Video mode)
+  generatedVideo: [
+    'video[src*="storage.googleapis.com/ai-sandbox-videofx/video"]',  // Primary: Google Flow video storage
+    'video[src*="storage.googleapis.com"]',  // Fallback: any Google storage video
+    '[role="presentation"] video',  // Role-based
+    'video[src^="blob:"]',  // Blob URLs (sometimes used temporarily)
+    'video[poster]',  // Videos with poster images
+    'video'  // Last resort - will be filtered by URL validation
+  ],
+
   // Phase 3: Video Mode Selectors
   modeTrigger: [
     'header button[role="combobox"]', // Top-left dropdown is usually in a header/toolbar
@@ -1116,12 +1126,15 @@ async function switchMode(targetMode) {
 async function uploadStartFrame(imageUrl) {
    log('Uploading Start Frame for Video (Frames to Video)...', 'FlowContentScript', 'info');
 
-   // 1. Check if frame is already uploaded and CLEAR IT if so
-   // Re-query buttons to be sure we have the latest DOM
-   let buttons = Array.from(document.querySelectorAll('button'));
-   let firstFrameBtn = buttons.find(btn => btn.textContent.includes('First Frame'));
+   // Helper: Find the specific container button
+   const findFirstFrameBtn = () => Array.from(document.querySelectorAll('button'))
+       .find(btn => btn.textContent.includes('First Frame'));
+
+   // 1. Clear existing image if present
+   let firstFrameBtn = findFirstFrameBtn();
    
    if (firstFrameBtn) {
+      // Check for close/remove icon inside the button
       const closeButton = firstFrameBtn.querySelector('.material-icons, .google-symbols, i');
       const hasCloseIcon = closeButton && (
           closeButton.textContent.includes('close') || 
@@ -1132,43 +1145,82 @@ async function uploadStartFrame(imageUrl) {
       
       if (hasCloseIcon) {
           log('Existing image found in First Frame slot. Clearing it first...', 'FlowContentScript', 'info');
-          await humanClick(closeButton);
           
-          // Wait for removal (polling is better than fixed sleep)
-          let removed = false;
-          for (let i = 0; i < 10; i++) {
-              await sleep(500);
-              // Re-query the button to avoid stale element issues
-              const currentBtn = Array.from(document.querySelectorAll('button')).find(btn => btn.textContent.includes('First Frame'));
-              const stillHasClose = currentBtn?.querySelector('.material-icons, .google-symbols, i')?.textContent.includes('close');
-              if (!stillHasClose) {
-                  removed = true;
+          // Click to remove
+          await humanClick(firstFrameBtn);
+          
+          // CRITICAL FIX: Poll for button to transition to "ready to upload" state
+          // Wait for React to re-render and button to show "add" icon (not "close")
+          let buttonReady = false;
+          for (let i = 0; i < 30; i++) { // 6 seconds max
+              await sleep(200);
+              
+              // Re-query all buttons because DOM structure might have changed
+              const allAddButtons = findAllAddButtons();
+              if (allAddButtons.length === 0) {
+                  continue; // Still transitioning, keep polling
+              }
+              
+              // Check if first button is in "add" state (ready for upload)
+              const firstBtn = allAddButtons[0];
+              const iconText = firstBtn?.querySelector('i')?.textContent || '';
+              const buttonText = firstBtn?.textContent || '';
+              
+              // Button is ready if:
+              // - It has "add" text/icon AND
+              // - It does NOT have "close" or "cancel" icon
+              const hasAddIcon = iconText.includes('add') || buttonText.includes('add');
+              const hasCloseIcon = iconText.includes('close') || iconText.includes('cancel');
+              
+              if (hasAddIcon && !hasCloseIcon) {
+                  buttonReady = true;
+                  log('Button transitioned to "ready" state (add icon present)', 'FlowContentScript', 'info');
                   break;
+              }
+              
+              if (i % 5 === 0) {
+                  log(`Polling for button state transition... (${i}/30)`, 'FlowContentScript', 'debug');
               }
           }
           
-          if (!removed) {
-              log('Close icon still present after 5s, proceeding anyway...', 'FlowContentScript', 'warn');
-          } else {
-              log('Frame cleared successfully', 'FlowContentScript', 'debug');
+          if (!buttonReady) {
+              throw new Error('Button did not return to "add" state after clearing. React render timeout.');
           }
           
-          await sleep(1000); // Final pause for React stabilization
+          await sleep(500); // Final pause for any remaining React effects
       }
    }
 
    // 2. Upload the correct imageUrl
    // Re-get all buttons because clearing might have triggered a re-render
    const allButtons = findAllAddButtons();
-   let targetIndex = allButtons.findIndex(btn => btn.textContent.includes('First Frame'));
    
-   if (targetIndex !== -1) {
-       log(`Targeting "First Frame" button at index ${targetIndex}`, 'FlowContentScript', 'info');
-   } else {
-       log('Could not find "First Frame" button specifically. Checking for fallback.', 'FlowContentScript', 'warn');
-       targetIndex = 0; 
+   if (allButtons.length === 0) {
+       throw new Error('Critical: No upload buttons found on page. UI may not be ready.');
    }
-
+   
+   // SMART TARGETING: Try to find "First Frame" in button or nearby context
+   // But since Google Flow buttons only contain "add" text (without aria-label),
+   // we use POSITIONAL LOGIC: In "Frames to Video" mode, the first upload button
+   // is ALWAYS the "First Frame" slot by design.
+   let targetIndex = allButtons.findIndex(btn => {
+       // Try to find via text content (rare, but worth checking)
+       if (btn.textContent.includes('First Frame')) return true;
+       
+       // Try to find via parent/sibling context
+       const parentText = btn.parentElement?.textContent || '';
+       if (parentText.includes('First Frame')) return true;
+       
+       return false;
+   });
+   
+   // Smart Fallback: Use Index 0 (First Button = First Frame in Video Mode)
+   if (targetIndex === -1) {
+       log('Could not identify "First Frame" by text. Using positional logic (Index 0)', 'FlowContentScript', 'info');
+       targetIndex = 0;
+   }
+   
+   log(`Targeting upload button at index ${targetIndex} for Start Frame`, 'FlowContentScript', 'info');
    return uploadImageViaAddButton(imageUrl, 'start_frame', targetIndex);
 }
 
@@ -1722,6 +1774,117 @@ function _isValidGeneratedImage(img) {
     return false;
   }
 
+  // Success: valid image
+  return true;
+}
+
+/**
+ * Validate generated video (for Frames to Video mode)
+ * Phase 3: Video-specific validation logic (URL-based, no size checks)
+ * @param {HTMLVideoElement} video - Video element to validate
+ * @returns {boolean} - True if valid generated video
+ */
+function _isValidGeneratedVideo(video) {
+  if (!video) return false;
+
+  // Type check: must be a VIDEO element
+  if (video.tagName !== 'VIDEO') {
+    log('⚠️ Element is not a video tag, skipping', 'FlowContentScript', 'debug');
+    return false;
+  }
+
+  // Get video attributes
+  const src = video.src || video.currentSrc || video.getAttribute('src') || '';
+  const poster = video.poster || video.getAttribute('poster') || '';
+
+  // Must have a src
+  if (!src) {
+    log('⚠️ Video has no src, skipping', 'FlowContentScript', 'debug');
+    return false;
+  }
+
+  // Exclude: blob URLs (temporary/preview only)
+  if (src.startsWith('blob:')) {
+    log('⚠️ Video is blob URL (temporary), skipping', 'FlowContentScript', 'debug');
+    return false;
+  }
+
+  // Primary validation: Google Flow video storage URL
+  if (src.includes('storage.googleapis.com/ai-sandbox-videofx/video')) {
+    log('✅ Valid generated video found (Google Flow storage)', 'FlowContentScript', 'info', {
+      src: src.substring(0, 80)
+    });
+    return true;
+  }
+
+  // Fallback: Any Google storage video with a poster (high confidence)
+  if (src.includes('storage.googleapis.com') && poster) {
+    log('✅ Valid generated video found (Google storage + poster)', 'FlowContentScript', 'info', {
+      src: src.substring(0, 80)
+    });
+    return true;
+  }
+
+  // Reject: doesn't match expected patterns
+  log('⚠️ Video does not match expected URL patterns, skipping', 'FlowContentScript', 'debug', {
+    src: src.substring(0, 80)
+  });
+  return false;
+}
+
+/**
+ * Validate generated video (for Frames to Video mode)
+ * Phase 3: Video-specific validation logic (URL-based, no size checks)
+ * @param {HTMLVideoElement} video - Video element to validate
+ * @returns {boolean} - True if valid generated video
+ */
+function _isValidGeneratedVideo(video) {
+  if (!video) return false;
+
+  // Type check: must be a VIDEO element
+  if (video.tagName !== 'VIDEO') {
+    log('⚠️ Element is not a video tag, skipping', 'FlowContentScript', 'debug');
+    return false;
+  }
+
+  // Get video attributes
+  const src = video.src || video.currentSrc || video.getAttribute('src') || '';
+  const poster = video.poster || video.getAttribute('poster') || '';
+
+  // Must have a src
+  if (!src) {
+    log('⚠️ Video has no src, skipping', 'FlowContentScript', 'debug');
+    return false;
+  }
+
+  // Exclude: blob URLs (temporary/preview only)
+  if (src.startsWith('blob:')) {
+    log('⚠️ Video is blob URL (temporary), skipping', 'FlowContentScript', 'debug');
+    return false;
+  }
+
+  // Primary validation: Google Flow video storage URL
+  if (src.includes('storage.googleapis.com/ai-sandbox-videofx/video')) {
+    log('✅ Valid generated video found (Google Flow storage)', 'FlowContentScript', 'info', {
+      src: src.substring(0, 80)
+    });
+    return true;
+  }
+
+  // Fallback: Any Google storage video with a poster (high confidence)
+  if (src.includes('storage.googleapis.com') && poster) {
+    log('✅ Valid generated video found (Google storage + poster)', 'FlowContentScript', 'info', {
+      src: src.substring(0, 80)
+    });
+    return true;
+  }
+
+  // Reject: doesn't match expected patterns
+  log('⚠️ Video does not match expected URL patterns, skipping', 'FlowContentScript', 'debug', {
+    src: src.substring(0, 80)
+  });
+  return false;
+
   // 🔧 FIX 2025-01-01: Accept if alt starts with "Flow Image:" (from logs.md)
   if (alt.startsWith('Flow Image:')) {
     log('✅ Valid generated image (alt pattern)', 'FlowContentScript', 'info', {
@@ -1779,23 +1942,95 @@ async function handleWaitResultState(data) {
   const timeout = 180000; // 180 seconds (3 min) max - matched with triple-bot
   const pollInterval = 5000; // Check every 5 seconds - matched with triple-bot
 
+  // 🔧 KEEP-ALIVE: Send heartbeat to background script
+  const keepAliveInterval = setInterval(() => {
+    try {
+        chrome.runtime.sendMessage({ action: 'PING', source: 'FlowContentScript' })
+            .catch(() => {}); // Ignore errors if background is restarting
+    } catch (e) { /* ignore */ }
+  }, 20000); // Every 20s
+
   // Initial wait (generation takes time to start)
   await sleep(3000);
 
-  while (Date.now() - startTime < timeout) {
-    // Check stop flag
-    if (await checkStop()) {
-      return transitionTo(FLOW_STATES.ERROR, { reason: 'Stop requested' });
-    }
+  try {
+      while (Date.now() - startTime < timeout) {
+        // Check stop flag
+        if (await checkStop()) {
+          return transitionTo(FLOW_STATES.ERROR, { reason: 'Stop requested' });
+        }
 
-    const elapsed = Math.floor((Date.now() - startTime) / 1000);
-    log(`Polling for generated image... (${elapsed}s)`, 'FlowContentScript', 'debug');
+        const elapsed = Math.floor((Date.now() - startTime) / 1000);
+        log(`Polling for generated result... (${elapsed}s)`, 'FlowContentScript', 'debug');
 
-    // Check for loading indicator first
-    const loadingIndicator = await findElement(SELECTORS.loadingIndicator, { timeout: 500, visible: false });
+        // Check for loading indicator first
+        const loadingIndicator = await findElement(SELECTORS.loadingIndicator, { timeout: 500, visible: false });
 
-    // Try to find the generated image
-    const resultImg = await findElement(SELECTORS.generatedImage, { timeout: 1000, visible: false });
+        // 🎥 PHASE 2: Mode-based routing (Separation of Concerns)
+        const mode = getCurrentMode(); // Get current mode from state machine
+
+        if (mode === 'video') {
+          // ====== VIDEO PATH ======
+          log('Video mode: Polling for generated video...', 'FlowContentScript', 'debug');
+          
+          // Try to find the generated video
+          const resultVideo = await findElement(SELECTORS.generatedVideo, { timeout: 1000, visible: false });
+
+          if (resultVideo) {
+            if (_isValidGeneratedVideo(resultVideo)) {
+              const src = resultVideo.src || resultVideo.currentSrc || resultVideo.getAttribute('src');
+
+              log('✅ Generated video found!', 'FlowContentScript', 'info', {
+                videoUrl: src.substring(0, 100),
+                selector: src.includes('/video/') ? 'video storage URL' : 'fallback'
+              });
+
+              // Success! Extract URLs and send to background
+              const flowProjectUrl = window.location.href;
+              const generatedVideoUrl = src;
+
+              // Get current product
+              const product = getCurrentProduct();
+
+              log('Sending video result to background', 'FlowContentScript', 'info', {
+                productId: product?.id,
+                flowProjectUrl,
+                generatedVideoUrl: generatedVideoUrl.substring(0, 100)
+              });
+
+              // Small celebration pause (human would look at result)
+              await sleep(1500 + Math.random() * 2000);
+
+              log('Transitioning to COMPLETED with video URLs', 'FlowContentScript', 'info', {
+                productId: product?.id,
+                productName: product?.name?.substring(0, 30),
+                flowProjectUrl: flowProjectUrl?.substring(0, 50),
+                generatedVideoUrl: generatedVideoUrl?.substring(0, 50)
+              });
+
+              // Clear keep-alive interval
+              clearInterval(keepAliveInterval);
+
+              // Transition to COMPLETED
+              return transitionTo(FLOW_STATES.COMPLETED, {
+                flowProjectUrl,
+                generatedVideoUrl
+              });
+            } else {
+              // Video found but invalid - log for debugging
+              const src = resultVideo.src || resultVideo.currentSrc || resultVideo.getAttribute('src') || '';
+              log('⚠️ Video found but validation failed', 'FlowContentScript', 'debug', {
+                src: src.substring(0, 80)
+              });
+            }
+          }
+        } else {
+          // ====== IMAGE PATH (UNCHANGED) ======
+          log('Image mode: Polling for generated image...', 'FlowContentScript', 'debug');
+          
+          // Try to find the generated image
+          const resultImg = await findElement(SELECTORS.generatedImage, { timeout: 1000, visible: false });
+
 
     // 🔧 TRIPLE-BOT: Validate image with size filtering + exclusions
     if (resultImg) {
@@ -1855,6 +2090,7 @@ async function handleWaitResultState(data) {
         });
       }
     }
+  } // End of IMAGE PATH
 
     // 🔧 RATE LIMIT: Check for error 253 (quota exceeded)
     const errorElements = await findElements([
@@ -1928,6 +2164,9 @@ async function handleWaitResultState(data) {
 
     // Wait before polling again
     await sleep(pollInterval);
+  } // End while
+  } finally {
+    clearInterval(keepAliveInterval);
   }
 
   // Timeout

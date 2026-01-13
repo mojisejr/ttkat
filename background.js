@@ -1145,6 +1145,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // Handle PING (Keep-Alive) from content script
+  if (message.action === 'PING') {
+    // console.log('[Background] PING received');
+    sendResponse({ pong: true });
+    return true; 
+  }
+
   // Legacy messages (use message.type)
   const type = message.type;
   switch (type) {
