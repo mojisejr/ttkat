@@ -120,9 +120,9 @@ async function executeState(state, data = {}) {
       case FLOW_STATES.START:
         // Route to appropriate Service based on mode
         if (currentMode === 'video') {
-          await window.VideoService.handleVideoStartState(data);
+          await window.VideoService.handleVideoStart(data);
         } else {
-          await window.ImageService.handleImageStartState(data);
+          await window.ImageService.handleImageStart(data);
         }
         break;
       case FLOW_STATES.FILL_IMAGES:

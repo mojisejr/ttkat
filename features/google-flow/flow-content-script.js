@@ -1767,29 +1767,9 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
 }
 
 // ============================================================================
-// EXPORT / ATTACH TO STATE MACHINE
+// EXPORTS - Helper functions for other modules
 // ============================================================================
 
-// Override skeleton handlers with actual implementations
-if (typeof window !== 'undefined') {
-  // Store original handlers
-  window._originalHandleStartState = window.handleStartState;
-  window._originalHandleFillImagesState = window.handleFillImagesState;
-  window._originalHandleFillPromptState = window.handleFillPromptState;
-  window._originalHandleGenerateState = window.handleGenerateState;
-  window._originalHandleWaitResultState = window.handleWaitResultState;
-
-  // Replace with implementations
-  window.handleStartState = handleStartState;
-  window.handleFillImagesState = handleFillImagesState;
-  window.handleFillPromptState = handleFillPromptState;
-  window.handleGenerateState = handleGenerateState;
-  window.handleWaitResultState = handleWaitResultState;
-
-  log('Phase 2 & 3 handlers loaded', 'FlowContentScript', 'info');
-}
-
-// Export for use in other modules
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     findElement,
@@ -1801,15 +1781,11 @@ if (typeof module !== 'undefined' && module.exports) {
     clickAddButtonAndWait,
     uploadImageViaAddButton,
     clickCropAndSave,
-    // 🔧 NEW: Image conversion helpers
     _base64ToFile,
     _fetchAndConvertImage,
     _uploadFileToInput,
-    configureSettings,
-    handleStartState,
-    handleFillImagesState,
-    handleFillPromptState,
-    handleGenerateState,
-    handleWaitResultState
+    configureSettings
   };
 }
+
+log('FlowContentScript utility functions loaded', 'FlowContentScript', 'info');

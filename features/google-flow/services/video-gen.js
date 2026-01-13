@@ -499,8 +499,8 @@ window.VideoService = {
   uploadStartFrame,
   
   // State Handlers
-  handleVideoStartState,
-  handleSwitchModeState,
+  handleVideoStart: handleVideoStartState,
+  handleSwitchMode: handleSwitchModeState,
   handleVideoWaitResult
 };
 
