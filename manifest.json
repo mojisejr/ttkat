@@ -35,6 +35,7 @@
         "core/dom.js",
         "features/google-flow/human-behavior.js",
         "features/google-flow/services/image-gen.js",
+        "features/google-flow/services/video-gen.js",
         "features/google-flow/flow-state-machine.js",
         "features/google-flow/flow-content-script.js"
       ],
