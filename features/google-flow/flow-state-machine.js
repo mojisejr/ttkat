@@ -118,23 +118,33 @@ async function executeState(state, data = {}) {
   try {
     switch (state) {
       case FLOW_STATES.START:
-        await handleStartState(data);
+        // Route to appropriate Service based on mode
+        if (currentMode === 'video') {
+          await window.VideoService.handleVideoStartState(data);
+        } else {
+          await window.ImageService.handleImageStartState(data);
+        }
         break;
       case FLOW_STATES.FILL_IMAGES:
-        await handleFillImagesState(data);
+        await window.ImageService.handleFillImages(data);
         break;
       case FLOW_STATES.FILL_PROMPT:
-        await handleFillPromptState(data);
+        await window.ImageService.handleFillPrompt(data);
         break;
       case FLOW_STATES.GENERATE:
-        await handleGenerateState(data);
+        await window.ImageService.handleImageGenerate(data);
         break;
       case FLOW_STATES.WAIT_RESULT:
-        await handleWaitResultState(data);
+        // Route based on mode
+        if (currentMode === 'video') {
+          await window.VideoService.handleVideoWaitResult(data);
+        } else {
+          await window.ImageService.handleImageWaitResult(data);
+        }
         break;
       // Video Gen Handlers
       case FLOW_STATES.SWITCH_MODE:
-        await handleSwitchModeState(data);
+        await window.VideoService.handleSwitchModeState(data);
         break;
       case FLOW_STATES.UPLOAD_START_FRAME:
         await handleUploadStartFrameState(data);
