@@ -827,228 +827,188 @@ async function _uploadFileToInput(inputElement, file) {
 // ============================================================================
 
 /**
- * Configure Google Flow settings (Refactored v4.1)
- * - Model → Veo 3.1 (Quality) [Phase 2]
- * - Aspect Ratio → Portrait (9:16)
- * - Output per prompt → 1
- *
- * Flow:
- * 1. Stabilization (Wait) [Phase 3]
- * 2. Click tune icon (Proximity-based targeting) [Phase 1]
- * 3. Enforce options (Model, Ratio, Output) [Phase 2]
+ * Configure Google Flow settings (Refactored v4.2 - Strict Scoping)
+ * - Tune Button: Locate INSIDE prompt container only (No title bar risk)
+ * - Popover: Limit all searches to `div[role="dialog"]` (No click-outside risk)
+ * - Selectors: Use semantic text matching ("Model", "Aspect Ratio", "Outputs per prompt")
  *
  * @returns {Promise<boolean>} true สำเร็จ, false ไม่สำเร็จ
  */
 async function configureSettings() {
-  log('Configuring Google Flow settings (v4.1 Refactor)...', 'FlowContentScript', 'info');
+  log('Configuring Google Flow settings (v4.2 Strict Scoping)...', 'FlowContentScript', 'info');
 
   try {
-    // ========================================
-    // Phase 3: Interaction Stabilization
-    // ========================================
-    // Wait for latent animations/state updates
+    // Wait for stabilization
     await sleep(3000);
-    
-    // Random mouse wander (simulate looking around)
     await randomMouseWander(1, 2);
 
     // ========================================
-    // Step 1: Click tune icon (open settings panel)
-    // Phase 1: Proximity-Based Targeting
+    // Step 1: Click tune icon (Strict Container Scoping)
     // ========================================
-    log('Step 1: Clicking tune icon (Proximity Search)', 'FlowContentScript', 'debug');
-
-    let tuneIcon = null;
+    log('Step 1: finding tune icon near textarea...', 'FlowContentScript', 'debug');
 
     const textarea = document.querySelector('#PINHOLE_TEXT_AREA_ELEMENT_ID');
     if (!textarea) {
-      log('Textarea not found - cannot locate tune icon', 'FlowContentScript', 'warn');
-    } else {
-      // Find all buttons with aria-haspopup="dialog" (settings buttons)
-      // const allSettingsButtons = document.querySelectorAll('button[aria-haspopup="dialog"]'); 
-      // Note: :contains is not standard CSS, so we use filter below
+      log('Textarea not found - cannot locate settings container', 'FlowContentScript', 'warn');
+      return false;
+    }
 
-      const candidates = Array.from(document.querySelectorAll('button')).filter(btn => {
-        const hasPopup = btn.getAttribute('aria-haspopup') === 'dialog';
-        const icon = btn.querySelector('i');
-        const hasTuneIcon = icon && (icon.textContent?.includes('tune') || icon.textContent?.includes('settings'));
-        return hasPopup || hasTuneIcon;
-      });
+    // SCOPING STRATEGY:
+    // 1. Find the parent container that holds both textarea and settings
+    //    Based on DOM: div.sc-fd871d0e-2 is the container for buttons, 
+    //    and it is a sibling or close relative to textarea.
+    //    We traverse up 2-3 levels to find a container that has the tune button specific to this prompt.
+    
+    // Attempt 1: Look at siblings of textarea's container
+    // Textarea is usually in a wrapper. We go up to the main input box wrapper.
+    let container = textarea.parentElement; // Level 1
+    let tuneIcon = null;
 
-      log(`Found ${candidates.length} settings buttons, finding closest to textarea...`, 'FlowContentScript', 'debug');
+    // Search up to 4 levels for a container that has a tune button
+    for (let i = 0; i < 4; i++) {
+        if (!container) break;
 
-      let closestDistance = Infinity;
-      const textareaRect = textarea.getBoundingClientRect();
-      const MAX_DISTANCE = 500; // Constraint: 500px radius
-
-      // Find the tune icon closest to textarea (not navbar!)
-      for (const btn of candidates) {
-        const btnRect = btn.getBoundingClientRect();
-
-        // Calculate vertical distance (ignore horizontal distance)
-        const distance = Math.abs(btnRect.top - textareaRect.top);
-
-        log(`Tune icon found at distance ${distance}px from textarea`, 'FlowContentScript', 'debug', {
-          distance,
-          btnTop: btnRect.top,
-          textareaTop: textareaRect.top
-        });
-
-        // Pick the closest one (should be within 500px for textarea panel)
-        if (distance < closestDistance && distance < MAX_DISTANCE) {
-          closestDistance = distance;
-          tuneIcon = btn;
+        // Look for our specific target: button with nested "Settings" text or aria-haspopup="dialog"
+        // AND it must NOT be in a header (heuristic check)
+        const candidates = container.querySelectorAll('button[aria-haspopup="dialog"]');
+        
+        for (const btn of candidates) {
+            // Check inner text for "Settings" (Hidden span) or "tune" icon
+            const cleanText = btn.textContent?.toLowerCase() || '';
+            const hasTune = cleanText.includes('tune') || cleanText.includes('settings');
+            
+            if (hasTune) {
+                tuneIcon = btn;
+                log(`Tune button found at parent level ${i}`, 'FlowContentScript', 'debug');
+                break;
+            }
         }
-      }
-
-      if (tuneIcon) {
-        log(`Tune icon selected at ${closestDistance}px from textarea`, 'FlowContentScript', 'info');
-      } else {
-        log('No tune icon found near textarea (may be in navbar)', 'FlowContentScript', 'warn');
-      }
+        
+        if (tuneIcon) break;
+        container = container.parentElement;
     }
 
     if (!tuneIcon) {
-      log('Tune icon not found - settings panel may already be open or element changed', 'FlowContentScript', 'warn');
-      // Continue anyway - panel might already be open
-    } else {
-      log('Tune icon found, clicking...', 'FlowContentScript', 'info');
-      await humanClick(tuneIcon);
-      await sleep(1500 + Math.random() * 500); // Increased wait time for panel
+        log('Tune icon not found in local scope... aborting to prevent misclick', 'FlowContentScript', 'warn');
+         return false;
     }
 
-    // Wait for settings panel
-    await sleep(2000); 
-
-    // ========================================
-    // Phase 2: Sequential Choice Enforcement
-    // ========================================
-
-    // ----------------------------------------
-    // Step 2: Model Selection (Veo 3.1) - NEW
-    // ----------------------------------------
-    log('Step 2: Enforcing Model Selection (Veo 3.1)', 'FlowContentScript', 'debug');
+    log('Tune icon found safely (Localized), clicking...', 'FlowContentScript', 'info');
+    await humanClick(tuneIcon);
     
-    // Find Model button (usually first in list or labeled)
-    const allButtons = document.querySelectorAll('button, [role="combobox"]');
-    let modelButton = null;
+    // ========================================
+    // Step 2: Wait for Popover & Scope Context
+    // ========================================
+    log('Waiting for Settings Popover...', 'FlowContentScript', 'debug');
+    await sleep(2000); // Wait for Radix animation
     
-    for (const btn of allButtons) {
-      const text = btn.textContent || '';
-      // Look for "Veo" or "Model" or "Quality"
-      if (text.includes('Veo') || text.includes('Model')) {
-         modelButton = btn;
-         break;
-      }
+    // 🔧 CRITICAL: Scope all subsequent searches to this dialog ONLY
+    const popover = document.querySelector('div[role="dialog"][data-state="open"], div.PopoverContent');
+    
+    if (!popover) {
+        log('Settings popover did not appear (or not found), aborting config', 'FlowContentScript', 'error');
+        return false;
     }
+    
+    log('Popover found! Scoping search context.', 'FlowContentScript', 'info');
 
-    if (modelButton) {
-      log('Model button found', 'FlowContentScript', 'info', { text: modelButton.textContent?.substring(0, 30) });
-      
-      // Even if it says "Veo 3.1", we might want to click to be sure (Aggressive)
-      // Or checking text:
-      if (!modelButton.textContent.includes('3.1')) {
-         await humanClick(modelButton);
-         await sleep(1000);
-         
-         // Select Veo 3.1 option
-         const options = document.querySelectorAll('[role="option"], [role="menuitem"]');
-         for (const opt of options) {
-            if (opt.textContent.includes('Veo') && (opt.textContent.includes('3.1') || opt.textContent.includes('Quality'))) {
-               log('Selecting Veo 3.1 option...', 'FlowContentScript', 'info');
-               await humanClick(opt);
-               await sleep(1000);
-               break;
+    // Helper to find button INSIDE popover by label text
+    const findButtonInPopover = (labelText) => {
+        const allButtons = Array.from(popover.querySelectorAll('button'));
+        return allButtons.find(btn => btn.textContent?.includes(labelText));
+    };
+
+    // ========================================
+    // Step 3: Model Selection (Veo 3.1)
+    // ========================================
+    log('Configuring Model...', 'FlowContentScript', 'debug');
+    const modelBtn = findButtonInPopover('Model');
+    
+    if (modelBtn) {
+        // Optimization: Check if already correct
+        if (modelBtn.textContent.includes('Veo 3.1')) {
+            log('Model is already Veo 3.1, skipping click', 'FlowContentScript', 'info');
+        } else {
+            log('Opening Model menu...', 'FlowContentScript', 'debug');
+            await humanClick(modelBtn);
+            await sleep(1000);
+            
+            // Select Veo 3.1 from list (Global listbox usually attaches to body in Radix)
+            const options = document.querySelectorAll('[role="option"], [role="menuitem"]');
+            for (const opt of options) {
+                if (opt.textContent.includes('Veo') && (opt.textContent.includes('3.1') || opt.textContent.includes('Quality'))) {
+                    log('Selecting Veo 3.1...', 'FlowContentScript', 'info');
+                    await humanClick(opt);
+                    await sleep(800);
+                    break;
+                }
             }
-         }
-      } else {
-         log('Veo 3.1 already selected', 'FlowContentScript', 'info');
-      }
+        }
     } else {
-      log('Model button not found (skipping)', 'FlowContentScript', 'warn');
+        log('Model button not found in popover', 'FlowContentScript', 'warn');
     }
 
     await thinkingPause(500, 1000);
 
-    // ----------------------------------------
-    // Step 3: Aspect Ratio (Portrait 9:16)
-    // ----------------------------------------
-    log('Step 3: Clicking Aspect Ratio dropdown', 'FlowContentScript', 'debug');
+    // ========================================
+    // Step 4: Aspect Ratio (Portrait)
+    // ========================================
+    log('Configuring Aspect Ratio...', 'FlowContentScript', 'debug');
+    const ratioBtn = findButtonInPopover('Aspect Ratio'); // Match exact label from DOM analysis
 
-    // Find Aspect Ratio button
-    let aspectRatioButton = null;
-    for (const btn of allButtons) {
-      const text = btn.textContent || '';
-      if (text.includes('Aspect Ratio') || (text.includes('Ratio') && text.includes('16:9'))) {
-        aspectRatioButton = btn;
-        break;
-      }
-    }
-
-    if (aspectRatioButton) {
-      log('Aspect Ratio button found', 'FlowContentScript', 'info');
-      await humanClick(aspectRatioButton);
-      await sleep(500 + Math.random() * 300);
-
-      // Select "Portrait" option (index 1)
-      log('Selecting Portrait option...', 'FlowContentScript', 'debug');
-
-      // Poll for dropdown options
-      for (let i = 0; i < 15; i++) {
-        await sleep(200);
-        const options = document.querySelectorAll('[role="option"]');
-        if (options.length >= 2) {
-          // Index 0 = Landscape, Index 1 = Portrait
-          const portraitOption = options[1];
-          if (portraitOption && portraitOption.textContent.includes('9:16')) {
-             log('Portrait option found, clicking...', 'FlowContentScript', 'info');
-             await humanClick(portraitOption);
-             await sleep(500);
-             break;
-          }
-        }
-      }
+    if (ratioBtn) {
+         if (ratioBtn.textContent.includes('9:16')) {
+             log('Aspect Ratio is already 9:16, skipping', 'FlowContentScript', 'info');
+         } else {
+             await humanClick(ratioBtn);
+             await sleep(800);
+             
+             // Poll options
+             const options = document.querySelectorAll('[role="option"]');
+             for (const opt of options) {
+                 if (opt.textContent.includes('9:16') || opt.textContent.includes('Portrait')) {
+                     log('Selecting Portrait (9:16)...', 'FlowContentScript', 'info');
+                     await humanClick(opt);
+                     await sleep(600);
+                     break;
+                 }
+             }
+         }
+    } else {
+        log('Aspect Ratio button not found in popover', 'FlowContentScript', 'warn');
     }
 
     await thinkingPause(500, 1000);
 
-    // ----------------------------------------
-    // Step 4: Click Output per prompt dropdown
-    // ----------------------------------------
-    log('Step 4: Clicking Output per prompt dropdown', 'FlowContentScript', 'debug');
+    // ========================================
+    // Step 5: Output (1)
+    // ========================================
+    log('Configuring Outputs...', 'FlowContentScript', 'debug');
+    const outputBtn = findButtonInPopover('Outputs per prompt'); // Match exact label
 
-    let outputButton = null;
-    for (const btn of allButtons) {
-      const text = btn.textContent || '';
-      if (text.includes('Outputs per prompt') || (text.includes('Outputs') && text.includes('prompt'))) {
-        outputButton = btn;
-        break;
-      }
+    if (outputBtn) {
+         if (outputBtn.textContent.includes('1') && !outputBtn.textContent.includes('2') && !outputBtn.textContent.includes('4')) {
+             // Basic check: if it contains '1' and doesn't look like '10' etc. Usually '1' is standalone or part of span
+             log('Output potentially already 1', 'FlowContentScript', 'debug');
+             // Proceed to click to be safe, or skip if confident. Let's force it for now to be safe.
+         }
+         
+         await humanClick(outputBtn);
+         await sleep(800);
+         
+         const options = document.querySelectorAll('[role="option"]');
+         // Usually first option is 1
+         if (options.length > 0) {
+             const opt1 = Array.from(options).find(o => o.textContent.trim() === '1');
+             if (opt1) {
+                 log('Selecting Output: 1...', 'FlowContentScript', 'info');
+                 await humanClick(opt1);
+                 await sleep(600);
+             }
+         }
     }
 
-    if (outputButton) {
-      log('Output button found', 'FlowContentScript', 'info');
-      await humanClick(outputButton);
-      await sleep(500 + Math.random() * 300);
-
-      // Select "1" option
-      log('Selecting "1" output option...', 'FlowContentScript', 'debug');
-      for (let i = 0; i < 15; i++) {
-        await sleep(200);
-        const options = document.querySelectorAll('[role="option"]');
-        if (options.length >= 1) {
-          const optionOne = options[0]; // Assuming first option is 1
-          if (optionOne) {
-             log('Option 1 found, clicking...', 'FlowContentScript', 'info');
-             await humanClick(optionOne);
-             await sleep(500);
-             break;
-          }
-        }
-      }
-    }
-
-    log('Settings configuration completed', 'FlowContentScript', 'info');
+    log('Settings configuration completed (v4.2)', 'FlowContentScript', 'info');
     return true;
 
   } catch (error) {
