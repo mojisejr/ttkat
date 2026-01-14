@@ -9,6 +9,7 @@
  * @author Claude (Oracle Framework)
  * @date 2026-01-13 (Recovery Phase)
  * @update 2026-01-14 (Phase 5: Centralize Selectors for Independence)
+ * @update 2026-01-14 (Phase 6 Recovery: Mode-Strict Data Mapping - Video uses generatedImageUrl)
  */
 
 // Dependencies: Assumes window.sleep, window.log, window.findElement, etc. are loaded
@@ -75,11 +76,39 @@ async function handleFillImages(data) {
 
   // VIDEO MODE: Upload only First Frame (single image)
   if (mode === 'video') {
-    if (product.characterImageUrl && !uploadedImages.firstFrame) {
-      log('[Video Mode] Uploading First Frame...', 'SharedHandlers', 'info');
+    // Data Integrity Check: Video MUST use generatedImageUrl
+    if (!product.generatedImageUrl) {
+      log('[Video Mode] ERROR: No generatedImageUrl found - cannot proceed', 'SharedHandlers', 'error', {
+        hasCharacterImage: !!product.characterImageUrl,
+        hasImageUrl: !!product.imageUrl
+      });
+      return transitionTo(FLOW_STATES.ERROR, { 
+        reason: 'Video mode requires generatedImageUrl (from previous Image generation)' 
+      });
+    }
+
+    // UI State Verification: Check for swap_horiz button (confirms Frames to Video UI)
+    log('[Video Mode] Verifying UI state (checking for swap_horiz button)...', 'SharedHandlers', 'debug');
+    const swapButton = await findElement('button:has(i.google-symbols)', { 
+      timeout: 3000, 
+      iconText: 'swap_horiz' 
+    });
+    
+    if (!swapButton) {
+      log('[Video Mode] WARNING: swap_horiz button not found - may not be in Frames to Video UI', 'SharedHandlers', 'warn');
+      // Continue anyway but log for debugging
+    } else {
+      log('[Video Mode] UI verification passed: swap_horiz button found', 'SharedHandlers', 'info');
+    }
+
+    if (!uploadedImages.firstFrame) {
+      log('[Video Mode] Uploading First Frame (generatedImageUrl)...', 'SharedHandlers', 'info', {
+        imageUrl: product.generatedImageUrl.substring(0, 80)
+      });
 
       try {
-        await uploadImageViaAddButton(product.characterImageUrl, 'first_frame', 0);
+        // Use generatedImageUrl for Video Mode (First Frame)
+        await uploadImageViaAddButton(product.generatedImageUrl, 'first_frame', 0);
         uploadedImages.firstFrame = true;
         window.FlowSchema.setUploadedImages(uploadedImages);
         log('[Video Mode] First Frame upload marked complete', 'SharedHandlers', 'info');
@@ -93,7 +122,9 @@ async function handleFillImages(data) {
       }
     }
 
+    // CRITICAL: Terminate immediately after first frame upload (Video only needs 1 image)
     await sleep(1000 + Math.random() * 1500);
+    log('[Video Mode] First Frame upload complete, proceeding to FILL_PROMPT', 'SharedHandlers', 'info');
     return transitionTo(FLOW_STATES.FILL_PROMPT);
   }
 
