@@ -172,7 +172,7 @@ async function executeState(state, data = {}) {
         break;
       // Video Gen Handlers
       case FLOW_STATES.SWITCH_MODE:
-        await window.VideoService.handleSwitchModeState(data);
+        await window.VideoService.handleSwitchMode(data);
         break;
       case FLOW_STATES.UPLOAD_START_FRAME:
         await handleUploadStartFrameState(data);
