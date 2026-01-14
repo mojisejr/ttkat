@@ -70,38 +70,6 @@ const IMAGE_SELECTORS = {
 };
 
 // ============================================================================
-// STATE TRACKING - Image Upload Progress
-// ============================================================================
-
-function getUploadedImages() {
-  try {
-    const stored = sessionStorage.getItem(window.FlowSchema.STORAGE_KEYS.IMAGE_UPLOAD);
-    if (stored) return JSON.parse(stored);
-  } catch (error) {
-    log('Failed to parse upload state', 'ImageService', 'warn', { error: error.message });
-  }
-  return { character: false, product: false };
-}
-
-function setUploadedImages(state) {
-  try {
-    sessionStorage.setItem(window.FlowSchema.STORAGE_KEYS.IMAGE_UPLOAD, JSON.stringify(state));
-    log('Upload state saved', 'ImageService', 'debug', state);
-  } catch (error) {
-    log('Failed to save upload state', 'ImageService', 'warn', { error: error.message });
-  }
-}
-
-function clearUploadState() {
-  try {
-    sessionStorage.removeItem(window.FlowSchema.STORAGE_KEYS.IMAGE_UPLOAD);
-    log('Upload state cleared', 'ImageService', 'debug');
-  } catch (error) {
-    log('Failed to clear upload state', 'ImageService', 'warn', { error: error.message });
-  }
-}
-
-// ============================================================================
 // IMAGE VALIDATION
 // ============================================================================
 
@@ -286,7 +254,7 @@ async function configureImageSettings() {
 async function handleImageStart(data) {
   log('START State [IMAGE]: Starting new project sequence', 'ImageService', 'info');
 
-  clearUploadState();
+  window.FlowSchema.clearUploadState();
 
   try {
     if (await checkStop()) return transitionTo(FLOW_STATES.ERROR, { reason: 'Stop requested' });

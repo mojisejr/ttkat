@@ -65,7 +65,7 @@ async function handleFillImages(data) {
     return transitionTo(FLOW_STATES.ERROR, { reason: 'No product set' });
   }
 
-  const uploadedImages = getUploadedImages();
+  const uploadedImages = window.FlowSchema.getUploadedImages();
   log('Current upload state', 'SharedHandlers', 'debug', uploadedImages);
 
   await randomScroll();
@@ -78,7 +78,7 @@ async function handleFillImages(data) {
     try {
       await uploadImageViaAddButton(product.characterImageUrl, 'character', 0);
       uploadedImages.character = true;
-      setUploadedImages(uploadedImages);
+      window.FlowSchema.setUploadedImages(uploadedImages);
       log('Character image upload marked complete', 'SharedHandlers', 'info');
     } catch (error) {
       log(`Character image upload failed: ${error.message}`, 'SharedHandlers', 'error');
@@ -119,7 +119,7 @@ async function handleFillImages(data) {
     try {
       await uploadImageViaAddButton(product.imageUrl, 'product', 0);
       uploadedImages.product = true;
-      setUploadedImages(uploadedImages);
+      window.FlowSchema.setUploadedImages(uploadedImages);
       log('Product image upload marked complete', 'SharedHandlers', 'info');
     } catch (error) {
       log(`Product image upload failed: ${error.message}`, 'SharedHandlers', 'error');

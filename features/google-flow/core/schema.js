@@ -48,12 +48,56 @@ const STORAGE_KEYS = {
  */
 
 // ============================================================================
+// STATE HELPERS - Shared Session State Management
+// ============================================================================
+
+/**
+ * Get current upload progress from session storage
+ * @returns {Object} Upload state { character, product }
+ */
+function getUploadedImages() {
+  try {
+    const stored = sessionStorage.getItem(STORAGE_KEYS.IMAGE_UPLOAD);
+    if (stored) return JSON.parse(stored);
+  } catch (error) {
+    if (typeof log === 'function') log('Failed to parse upload state', 'FlowSchema', 'warn');
+  }
+  return { character: false, product: false };
+}
+
+/**
+ * Set current upload progress to session storage
+ * @param {Object} state - Upload state to save
+ */
+function setUploadedImages(state) {
+  try {
+    sessionStorage.setItem(STORAGE_KEYS.IMAGE_UPLOAD, JSON.stringify(state));
+  } catch (error) {
+    if (typeof log === 'function') log('Failed to save upload state', 'FlowSchema', 'warn');
+  }
+}
+
+/**
+ * Clear upload progress from session storage
+ */
+function clearUploadState() {
+  try {
+    sessionStorage.removeItem(STORAGE_KEYS.IMAGE_UPLOAD);
+  } catch (error) {
+    if (typeof log === 'function') log('Failed to clear upload state', 'FlowSchema', 'warn');
+  }
+}
+
+// ============================================================================
 // EXPORT TO GLOBAL SCOPE (Content Script Environment)
 // ============================================================================
 
 if (typeof window !== 'undefined') {
   window.FlowSchema = {
     STORAGE_KEYS,
+    getUploadedImages,
+    setUploadedImages,
+    clearUploadState
   };
-  console.log('[FlowSchema] Schema loaded with STORAGE_KEYS:', STORAGE_KEYS);
+  console.log('[FlowSchema] Schema loaded (Keys + State Helpers)');
 }
