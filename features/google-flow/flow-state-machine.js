@@ -129,17 +129,27 @@ async function executeState(state, data = {}) {
         }
         break;
       case FLOW_STATES.CONFIGURE_SETTINGS:
-        // Only for Image mode (Portrait setup)
+        // Mode-specific configuration
         if (currentMode === 'image') {
           log('CONFIGURE_SETTINGS State: Setting Portrait mode...', 'FlowStateMachine', 'info');
           const configured = await window.ImageService.configureImageSettings();
           if (configured) {
             transitionTo(FLOW_STATES.FILL_IMAGES);
           } else {
-            transitionTo(FLOW_STATES.ERROR, { reason: 'Failed to configure settings' });
+            transitionTo(FLOW_STATES.ERROR, { reason: 'Failed to configure image settings' });
+          }
+        } else if (currentMode === 'video') {
+          log('CONFIGURE_SETTINGS State: Selecting Veo 3.1 - Quality...', 'FlowStateMachine', 'info');
+          const configured = await window.VideoService.configureVideoSettings();
+          if (configured) {
+            transitionTo(FLOW_STATES.FILL_IMAGES);
+          } else {
+            // Not critical - can proceed without settings
+            log('Video settings failed, proceeding anyway', 'FlowStateMachine', 'warn');
+            transitionTo(FLOW_STATES.FILL_IMAGES);
           }
         } else {
-          // Video mode: skip settings, go directly to fill images
+          // Unknown mode: skip settings
           transitionTo(FLOW_STATES.FILL_IMAGES);
         }
         break;

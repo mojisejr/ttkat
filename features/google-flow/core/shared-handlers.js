@@ -49,12 +49,14 @@ const SHARED_SELECTORS = {
 // ============================================================================
 
 /**
- * Handle FILL_IMAGES State
- * Upload character image and product image
+ * Handle FILL_IMAGES State (Mode-Aware)
+ * - Image Mode: Upload 2 images (character + product)
+ * - Video Mode: Upload 1 image (First Frame only)
  * Works for BOTH Image and Video modes
  */
 async function handleFillImages(data) {
-  log('FILL_IMAGES State: Uploading images', 'SharedHandlers', 'info');
+  const mode = getCurrentMode();
+  log(`FILL_IMAGES State: Uploading images (Mode: ${mode})`, 'SharedHandlers', 'info');
 
   if (await checkStop()) {
     return transitionTo(FLOW_STATES.ERROR, { reason: 'Stop requested' });
@@ -71,17 +73,41 @@ async function handleFillImages(data) {
   await randomScroll();
   await sleep(500 + Math.random() * 1000);
 
-  // Upload Character Image
+  // VIDEO MODE: Upload only First Frame (single image)
+  if (mode === 'video') {
+    if (product.characterImageUrl && !uploadedImages.firstFrame) {
+      log('[Video Mode] Uploading First Frame...', 'SharedHandlers', 'info');
+
+      try {
+        await uploadImageViaAddButton(product.characterImageUrl, 'first_frame', 0);
+        uploadedImages.firstFrame = true;
+        window.FlowSchema.setUploadedImages(uploadedImages);
+        log('[Video Mode] First Frame upload marked complete', 'SharedHandlers', 'info');
+      } catch (error) {
+        log(`[Video Mode] First Frame upload failed: ${error.message}`, 'SharedHandlers', 'error');
+        if (incrementRetry()) {
+          await sleep(2000);
+          return executeState(FLOW_STATES.FILL_IMAGES);
+        }
+        return transitionTo(FLOW_STATES.ERROR, { reason: 'First Frame upload failed' });
+      }
+    }
+
+    await sleep(1000 + Math.random() * 1500);
+    return transitionTo(FLOW_STATES.FILL_PROMPT);
+  }
+
+  // IMAGE MODE: Upload 2 images (character + product)
   if (product.characterImageUrl && !uploadedImages.character) {
-    log('Uploading character image...', 'SharedHandlers', 'info');
+    log('[Image Mode] Uploading character image...', 'SharedHandlers', 'info');
 
     try {
       await uploadImageViaAddButton(product.characterImageUrl, 'character', 0);
       uploadedImages.character = true;
       window.FlowSchema.setUploadedImages(uploadedImages);
-      log('Character image upload marked complete', 'SharedHandlers', 'info');
+      log('[Image Mode] Character image upload marked complete', 'SharedHandlers', 'info');
     } catch (error) {
-      log(`Character image upload failed: ${error.message}`, 'SharedHandlers', 'error');
+      log(`[Image Mode] Character image upload failed: ${error.message}`, 'SharedHandlers', 'error');
       if (incrementRetry()) {
         await sleep(2000);
         return executeState(FLOW_STATES.FILL_IMAGES);
@@ -95,7 +121,7 @@ async function handleFillImages(data) {
 
   // Wait for new add button after character upload
   if (product.imageUrl && !uploadedImages.product) {
-    log('Waiting for new add button...', 'SharedHandlers', 'debug');
+    log('[Image Mode] Waiting for new add button...', 'SharedHandlers', 'debug');
 
     let newAddButtonFound = false;
     for (let i = 0; i < 30; i++) {
@@ -110,19 +136,19 @@ async function handleFillImages(data) {
     }
 
     if (!newAddButtonFound) {
-      log('No new add button appeared', 'SharedHandlers', 'warn');
+      log('[Image Mode] No new add button appeared', 'SharedHandlers', 'warn');
     }
 
     // Upload Product Image
-    log('Uploading product image...', 'SharedHandlers', 'info');
+    log('[Image Mode] Uploading product image...', 'SharedHandlers', 'info');
 
     try {
       await uploadImageViaAddButton(product.imageUrl, 'product', 0);
       uploadedImages.product = true;
       window.FlowSchema.setUploadedImages(uploadedImages);
-      log('Product image upload marked complete', 'SharedHandlers', 'info');
+      log('[Image Mode] Product image upload marked complete', 'SharedHandlers', 'info');
     } catch (error) {
-      log(`Product image upload failed: ${error.message}`, 'SharedHandlers', 'error');
+      log(`[Image Mode] Product image upload failed: ${error.message}`, 'SharedHandlers', 'error');
       if (incrementRetry()) {
         await sleep(2000);
         return executeState(FLOW_STATES.FILL_IMAGES);

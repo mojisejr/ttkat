@@ -299,6 +299,65 @@ async function uploadStartFrame(imageUrl) {
 }
 
 // ============================================================================
+// VIDEO SETTINGS CONFIGURATION
+// ============================================================================
+
+/**
+ * Configure Video Settings (Veo 3.1 - Quality Selection)
+ * Automates clicking Tune menu and selecting "Veo 3.1 - Quality" model
+ * @returns {Promise<boolean>} - True if configured successfully
+ */
+async function configureVideoSettings() {
+  log('CONFIGURE_VIDEO_SETTINGS: Selecting Veo 3.1 - Quality model', 'VideoService', 'info');
+
+  try {
+    // 1. Find Tune button (usually has text "Tune" or settings icon)
+    const tuneButton = await findElement([
+      'button:has-text("Tune")',
+      'button:has(i:has-text("tune"))',
+      'button[aria-label*="Tune"]',
+      'button[aria-label*="Settings"]'
+    ], { timeout: 5000 });
+
+    if (!tuneButton) {
+      log('Tune button not found, skipping video settings', 'VideoService', 'warn');
+      return false;
+    }
+
+    log('Found Tune button, clicking...', 'VideoService', 'debug');
+    await humanClick(tuneButton);
+    await sleep(800 + Math.random() * 400); // Wait for menu animation
+
+    // 2. Find "Veo 3.1 - Quality" option in the menu
+    // Strategy: Look for text containing "Veo 3.1" AND "Quality"
+    const qualityOptions = Array.from(document.querySelectorAll('button, [role="option"], [role="menuitem"]'))
+      .filter(el => {
+        const text = el.textContent || '';
+        return text.includes('Veo 3.1') && text.includes('Quality');
+      });
+
+    if (qualityOptions.length === 0) {
+      log('Veo 3.1 - Quality option not found in menu', 'VideoService', 'warn');
+      // Try closing the menu
+      await humanClick(tuneButton);
+      return false;
+    }
+
+    const qualityOption = qualityOptions[0];
+    log(`Found "${qualityOption.textContent.trim()}", selecting...`, 'VideoService', 'info');
+    await humanClick(qualityOption);
+    await sleep(1000 + Math.random() * 500); // Wait for selection to apply
+
+    log('✅ Video settings configured: Veo 3.1 - Quality', 'VideoService', 'info');
+    return true;
+
+  } catch (error) {
+    log(`Error configuring video settings: ${error.message}`, 'VideoService', 'error');
+    return false;
+  }
+}
+
+// ============================================================================
 // VIDEO FLOW STATE HANDLERS
 // ============================================================================
 
@@ -374,13 +433,10 @@ async function handleSwitchModeState(data) {
       return transitionTo(FLOW_STATES.ERROR, { reason: 'Mode switch failed' });
     }
 
-    log('Mode switched successfully', 'VideoService', 'info');
+    log('Mode switched successfully, transitioning to CONFIGURE_SETTINGS', 'VideoService', 'info');
 
-    // Transition to next state (likely FILL_START_FRAME or similar)
-    // For now, transition to ERROR as placeholder
-    return transitionTo(FLOW_STATES.ERROR, { 
-      reason: 'Video flow not fully implemented yet. Phase 4 integration needed.' 
-    });
+    // Transition to CONFIGURE_SETTINGS (unified flow)
+    return transitionTo(FLOW_STATES.CONFIGURE_SETTINGS);
 
   } catch (error) {
     log(`handleSwitchModeState error: ${error.message}`, 'VideoService', 'error');
@@ -497,6 +553,9 @@ window.VideoService = {
   // Mode & Upload
   switchMode,
   uploadStartFrame,
+  
+  // Configuration
+  configureVideoSettings,
   
   // State Handlers
   handleVideoStart: handleVideoStartState,
