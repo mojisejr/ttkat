@@ -5,12 +5,13 @@
  * Pattern: State Machine with validation
  *
  * States:
- *   IDLE → START → FILL_IMAGES → FILL_PROMPT → GENERATE → WAIT_RESULT → COMPLETED
+ *   IDLE → START → CONFIGURE_SETTINGS → FILL_IMAGES → FILL_PROMPT → GENERATE → WAIT_RESULT → COMPLETED
  *                                              ↘ ERROR ↗
  *
  * Author: Claude (Oracle Framework)
  * Date: 2025-12-27
  * @update 2025-12-31: Use log() helper instead of logger to avoid duplicate declaration
+ * @update 2026-01-14 (Phase 5): Add CONFIGURE_SETTINGS state for Portrait mode
  */
 
 // Flow States enumeration
@@ -18,6 +19,7 @@ const FLOW_STATES = {
   // Image Gen States
   IDLE: 'IDLE',
   START: 'START',
+  CONFIGURE_SETTINGS: 'CONFIGURE_SETTINGS',
   FILL_IMAGES: 'FILL_IMAGES',
   FILL_PROMPT: 'FILL_PROMPT',
   GENERATE: 'GENERATE',
@@ -88,7 +90,8 @@ function transitionTo(newState, data = {}) {
 function isValidTransition(from, to) {
   const validTransitions = {
     [FLOW_STATES.IDLE]: [FLOW_STATES.START],
-    [FLOW_STATES.START]: [FLOW_STATES.FILL_IMAGES, FLOW_STATES.SWITCH_MODE, FLOW_STATES.ERROR],
+    [FLOW_STATES.START]: [FLOW_STATES.CONFIGURE_SETTINGS, FLOW_STATES.SWITCH_MODE, FLOW_STATES.ERROR],
+    [FLOW_STATES.CONFIGURE_SETTINGS]: [FLOW_STATES.FILL_IMAGES, FLOW_STATES.ERROR],
     // Image Gen Flow
     [FLOW_STATES.FILL_IMAGES]: [FLOW_STATES.FILL_PROMPT, FLOW_STATES.ERROR],
     [FLOW_STATES.FILL_PROMPT]: [FLOW_STATES.GENERATE, FLOW_STATES.ERROR],
@@ -123,6 +126,21 @@ async function executeState(state, data = {}) {
           await window.VideoService.handleVideoStart(data);
         } else {
           await window.ImageService.handleImageStart(data);
+        }
+        break;
+      case FLOW_STATES.CONFIGURE_SETTINGS:
+        // Only for Image mode (Portrait setup)
+        if (currentMode === 'image') {
+          log('CONFIGURE_SETTINGS State: Setting Portrait mode...', 'FlowStateMachine', 'info');
+          const configured = await window.ImageService.configureImageSettings();
+          if (configured) {
+            transitionTo(FLOW_STATES.FILL_IMAGES);
+          } else {
+            transitionTo(FLOW_STATES.ERROR, { reason: 'Failed to configure settings' });
+          }
+        } else {
+          // Video mode: skip settings, go directly to fill images
+          transitionTo(FLOW_STATES.FILL_IMAGES);
         }
         break;
       case FLOW_STATES.FILL_IMAGES:

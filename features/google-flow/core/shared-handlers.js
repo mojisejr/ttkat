@@ -8,10 +8,41 @@
  * 
  * @author Claude (Oracle Framework)
  * @date 2026-01-13 (Recovery Phase)
+ * @update 2026-01-14 (Phase 5: Centralize Selectors for Independence)
  */
 
 // Dependencies: Assumes window.sleep, window.log, window.findElement, etc. are loaded
 // These functions come from core/utils.js, core/dom.js, and flow-content-script.js
+
+// ============================================================================
+// SHARED SELECTORS (Used by All Flows)
+// ============================================================================
+
+const SHARED_SELECTORS = {
+  // Prompt input (works for both Image and Video)
+  promptInput: [
+    'textarea#PINHOLE_TEXT_AREA_ELEMENT_ID',
+    'textarea[placeholder*="Generate"]',
+    'textarea.sc-e586993-0',
+    'textarea'
+  ],
+
+  // Generate button (arrow_forward icon)
+  generateButton: [
+    'button:has(i.google-symbols)',
+    'i.google-symbols',
+    'button[type="submit"]',
+    'button'
+  ],
+
+  // Add button for image upload
+  addButton: [
+    'button:has(i.google-symbols)',
+    'i.google-symbols',
+    'button.sc-d02e9a37-1',
+    'button'
+  ]
+};
 
 // ============================================================================
 // SHARED HANDLER: FILL_IMAGES
@@ -136,8 +167,8 @@ async function handleFillPrompt(data) {
 
   await randomMouseWander(2, 3);
 
-  // Use ImageService selectors (they work for both)
-  const promptInput = await findElement(window.ImageService.IMAGE_SELECTORS.promptInput, { timeout: 10000 });
+  // Use centralized selectors
+  const promptInput = await findElement(SHARED_SELECTORS.promptInput, { timeout: 10000 });
 
   if (!promptInput) {
     log('Prompt textarea not found', 'SharedHandlers', 'error');
@@ -208,7 +239,7 @@ async function handleGenerate(data) {
 
   if (!generateBtn) {
     log('Generate button not found near textarea, trying global search...', 'SharedHandlers', 'warn');
-    generateBtn = await findElement(window.ImageService.IMAGE_SELECTORS.generateButton, {
+    generateBtn = await findElement(SHARED_SELECTORS.generateButton, {
       timeout: 5000,
       iconText: 'arrow_forward'
     });
@@ -244,8 +275,9 @@ if (typeof window !== 'undefined') {
   window.SharedHandlers = {
     handleFillImages,
     handleFillPrompt,
-    handleGenerate
+    handleGenerate,
+    SHARED_SELECTORS
   };
   
-  log('SharedHandlers loaded (FILL_IMAGES, FILL_PROMPT, GENERATE)', 'SharedHandlers', 'info');
+  log('SharedHandlers loaded (FILL_IMAGES, FILL_PROMPT, GENERATE + Selectors)', 'SharedHandlers', 'info');
 }

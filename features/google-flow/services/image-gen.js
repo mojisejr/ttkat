@@ -316,8 +316,8 @@ async function handleImageStart(data) {
     log('Button clicked, waiting for navigation...', 'ImageService', 'info');
     await sleep(5000);
 
-    log('Transitioning to FILL_IMAGES', 'ImageService', 'info');
-    return transitionTo(FLOW_STATES.FILL_IMAGES);
+    log('Transitioning to CONFIGURE_SETTINGS', 'ImageService', 'info');
+    return transitionTo(FLOW_STATES.CONFIGURE_SETTINGS);
 
   } catch (error) {
     log(`handleImageStart error: ${error.message}`, 'ImageService', 'error');
@@ -325,185 +325,13 @@ async function handleImageStart(data) {
   }
 }
 
-/**
- * Handle FILL_IMAGES State
- * Upload character image and product image
- */
-async function handleFillImages(data) {
-  log('FILL_IMAGES State: Uploading images', 'ImageService', 'info');
-
-  if (await checkStop()) {
-    return transitionTo(FLOW_STATES.ERROR, { reason: 'Stop requested' });
-  }
-
-  const product = getCurrentProduct();
-  if (!product) {
-    return transitionTo(FLOW_STATES.ERROR, { reason: 'No product set' });
-  }
-
-  const uploadedImages = getUploadedImages();
-  log('Current upload state', 'ImageService', 'debug', uploadedImages);
-
-  await randomScroll();
-  await sleep(500 + Math.random() * 1000);
-
-  // Upload Character Image
-  if (product.characterImageUrl && !uploadedImages.character) {
-    log('Uploading character image...', 'ImageService', 'info');
-
-    try {
-      await uploadImageViaAddButton(product.characterImageUrl, 'character', 0);
-      uploadedImages.character = true;
-      setUploadedImages(uploadedImages);
-      log('Character image upload marked complete', 'ImageService', 'info');
-    } catch (error) {
-      log(`Character image upload failed: ${error.message}`, 'ImageService', 'error');
-      if (incrementRetry()) {
-        await sleep(2000);
-        return executeState(FLOW_STATES.FILL_IMAGES);
-      }
-      return transitionTo(FLOW_STATES.ERROR, { reason: 'Character image upload failed' });
-    }
-  }
-
-  await sleep(1000 + Math.random() * 2000);
-  await randomMouseWander(1, 2);
-
-  // Wait for new add button after character upload
-  if (product.imageUrl && !uploadedImages.product) {
-    log('Waiting for new add button...', 'ImageService', 'debug');
-
-    let newAddButtonFound = false;
-    for (let i = 0; i < 30; i++) {
-      await sleep(200);
-      const addButtons = findAllAddButtons();
-      const clickableButtons = addButtons.filter(btn => btn.offsetParent !== null);
-
-      if (clickableButtons.length > 0) {
-        newAddButtonFound = true;
-        break;
-      }
-    }
-
-    if (!newAddButtonFound) {
-      log('No new add button appeared', 'ImageService', 'warn');
-    }
-
-    // Upload Product Image
-    log('Uploading product image...', 'ImageService', 'info');
-
-    try {
-      await uploadImageViaAddButton(product.imageUrl, 'product', 0);
-      uploadedImages.product = true;
-      setUploadedImages(uploadedImages);
-      log('Product image upload marked complete', 'ImageService', 'info');
-    } catch (error) {
-      log(`Product image upload failed: ${error.message}`, 'ImageService', 'error');
-      if (incrementRetry()) {
-        await sleep(2000);
-        return executeState(FLOW_STATES.FILL_IMAGES);
-      }
-      return transitionTo(FLOW_STATES.ERROR, { reason: 'Product image upload failed' });
-    }
-  }
-
-  await sleep(1000 + Math.random() * 1500);
-
-  transitionTo(FLOW_STATES.FILL_PROMPT);
-}
-
-/**
- * Handle FILL_PROMPT State
- * Type/paste image prompt into textarea
- */
-async function handleFillPrompt(data) {
-  log('FILL_PROMPT State: Filling prompt', 'ImageService', 'info');
-
-  if (await checkStop()) {
-    return transitionTo(FLOW_STATES.ERROR, { reason: 'Stop requested' });
-  }
-
-  const product = getCurrentProduct();
-  if (!product || !product.imagePrompt) {
-    return transitionTo(FLOW_STATES.ERROR, { reason: 'No image prompt available' });
-  }
-
-  log('Prompt details', 'ImageService', 'debug', {
-    promptLength: product.imagePrompt.length,
-    promptPreview: product.imagePrompt.substring(0, 100)
-  });
-
-  await randomMouseWander(2, 3);
-
-  const promptInput = await findElement(IMAGE_SELECTORS.promptInput, { timeout: 10000 });
-
-  if (!promptInput) {
-    log('Prompt textarea not found', 'ImageService', 'error');
-    if (incrementRetry()) {
-      await sleep(2000);
-      return executeState(FLOW_STATES.FILL_PROMPT);
-    }
-    return transitionTo(FLOW_STATES.ERROR, { reason: 'Prompt textarea not found' });
-  }
-
-  promptInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  await sleep(500 + Math.random() * 500);
-  await hoverBeforeClick(promptInput, 300, 600);
-  await thinkingPause(1000, 2500);
-
-  promptInput.focus();
-  await humanTypePaste(promptInput, product.imagePrompt);
-  await sleep(500 + Math.random() * 500);
-  await randomScroll();
-  await thinkingPause(800, 2000);
-
-  transitionTo(FLOW_STATES.GENERATE);
-}
-
-/**
- * Handle GENERATE State
- * Click generate button
- */
-async function handleImageGenerate(data) {
-  log('GENERATE State [IMAGE]: Clicking generate button', 'ImageService', 'info');
-
-  if (await checkStop()) {
-    return transitionTo(FLOW_STATES.ERROR, { reason: 'Stop requested' });
-  }
-
-  await randomMouseWander(1, 2);
-
-  let generateBtn = _findGenerateButtonNearTextarea();
-
-  if (!generateBtn) {
-    log('Generate button not found near textarea, trying global search...', 'ImageService', 'warn');
-    generateBtn = await findElement(IMAGE_SELECTORS.generateButton, {
-      timeout: 5000,
-      iconText: 'arrow_forward'
-    });
-  }
-
-  if (!generateBtn) {
-    log('Generate button not found', 'ImageService', 'error');
-    if (incrementRetry()) {
-      await sleep(2000);
-      return executeState(FLOW_STATES.GENERATE);
-    }
-    return transitionTo(FLOW_STATES.ERROR, { reason: 'Generate button not found' });
-  }
-
-  generateBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  await sleep(500 + Math.random() * 500);
-  await hoverBeforeClick(generateBtn, 400, 800);
-  await thinkingPause(1500, 3500);
-  await randomScroll();
-  await sleep(300 + Math.random() * 500);
-  await humanClick(generateBtn);
-  await sleep(1000 + Math.random() * 1000);
-
-  log('Generate button clicked, transitioning to WAIT_RESULT', 'ImageService', 'info');
-  transitionTo(FLOW_STATES.WAIT_RESULT);
-}
+// ============================================================================
+// NOTE: FILL_IMAGES, FILL_PROMPT, GENERATE handlers moved to SharedHandlers
+// ImageService now focuses only on Image-specific logic:
+// - handleImageStart (New Project creation)
+// - configureImageSettings (Portrait mode setup)
+// - handleImageWaitResult (Poll for generated image)
+// ============================================================================
 
 /**
  * Handle WAIT_RESULT State (Image Mode)
@@ -606,14 +434,11 @@ function _findGenerateButtonNearTextarea() {
 if (typeof window !== 'undefined') {
   window.ImageService = {
     handleImageStart,
-    handleFillImages,
-    handleFillPrompt,
-    handleImageGenerate,
     handleImageWaitResult,
     configureImageSettings,
     isValidGeneratedImage,
     IMAGE_SELECTORS
   };
   
-  log('Image Service loaded', 'ImageService', 'info');
+  log('Image Service loaded (START, WAIT_RESULT, SETTINGS)', 'ImageService', 'info');
 }
