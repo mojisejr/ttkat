@@ -505,15 +505,25 @@ function findAddButtonByIndex(index) {
 
 /**
  * Click ปุ่ม add และรอ input type="file" ปรากฏ
- * @param {number} index - Index of add button (0 = first)
+ * @param {number|HTMLElement} indexOrElement - Index of add button OR the button element itself
  * @returns {Promise<HTMLInputElement>} File input element
  */
-async function clickAddButtonAndWait(index) {
-  log(`Clicking add button at index ${index}`, 'FlowContentScript', 'info');
+async function clickAddButtonAndWait(indexOrElement) {
+  let btn;
+  let indexForLog = 'unknown';
 
-  const btn = findAddButtonByIndex(index);
-  if (!btn) {
-    throw new Error(`Add button at index ${index} not found`);
+  if (typeof indexOrElement === 'number') {
+    indexForLog = indexOrElement;
+    log(`Clicking add button at index ${indexForLog}`, 'FlowContentScript', 'info');
+    btn = findAddButtonByIndex(indexOrElement);
+    if (!btn) {
+      throw new Error(`Add button at index ${indexForLog} not found`);
+    }
+  } else {
+    // Treat as HTMLElement
+    btn = indexOrElement;
+    indexForLog = '[Targeted Element]';
+    log('Clicking targeted add button element', 'FlowContentScript', 'info');
   }
 
   // Check if button already has a file input inside it (common in React)
@@ -527,6 +537,7 @@ async function clickAddButtonAndWait(index) {
   await humanClick(btn);
 
   // Poll for input[type="file"] to appear (up to 5 seconds)
+  // 🔧 FIX: Smart polling that checks for inputs associated with THIS button if possible
   for (let i = 0; i < 25; i++) {
     await sleep(200);
 
@@ -538,20 +549,40 @@ async function clickAddButtonAndWait(index) {
       log(`Polling for file input... Found ${fileInputs.length} total inputs`, 'FlowContentScript', 'debug');
     }
 
-    if (fileInputs.length > index) {
-      log(`File input appeared at index ${index}`, 'FlowContentScript', 'debug');
-      return fileInputs[index];
+    // If we passed an index, use it. If we passed an element, we assume it's the latest one or try to match position.
+    // However, Google Flow usually creates a hidden input at the end of body or inside the button.
+    
+    if (typeof indexOrElement === 'number') {
+        if (fileInputs.length > indexOrElement) {
+            log(`File input appeared at index ${indexOrElement}`, 'FlowContentScript', 'debug');
+            return fileInputs[indexOrElement];
+        }
+    } else {
+        // Targeted element strategy:
+        // 1. Check inside button again
+        const inputInBtn = btn.querySelector('input[type="file"]');
+        if (inputInBtn) return inputInBtn;
+        
+        // 2. Return the LAST input found (most recently added)
+        if (fileInputs.length > 0) {
+            // Determine which one is new? Hard to say without tracking.
+            // For now, assume the last one is the one we want if we clicked just now
+            // But usually Google Flow has inputs persist.
+            
+            // Fallback: Use logic similar to index 0 if it's the only one triggered
+            return fileInputs[fileInputs.length - 1]; 
+        }
     }
     
     // Fallback: If we have ANY file input and we've waited a bit, maybe it's the one?
     // In some modes, the index might not match if there are hidden inputs elsewhere
-    if (i > 10 && fileInputs.length > 0) {
-      log(`Timeout approaching, falling back to first available file input (total: ${fileInputs.length})`, 'FlowContentScript', 'warn');
-      return fileInputs[0];
+    if (i > 15 && fileInputs.length > 0) { // Increased wait for fallback
+      log(`Timeout approaching, falling back to LAST file input (total: ${fileInputs.length})`, 'FlowContentScript', 'warn');
+      return fileInputs[fileInputs.length - 1];
     }
   }
 
-  throw new Error(`File input did not appear after clicking add button at index ${index}. Found ${document.querySelectorAll('input[type="file"]').length} inputs total.`);
+  throw new Error(`File input did not appear after clicking add button. Found ${document.querySelectorAll('input[type="file"]').length} inputs total.`);
 }
 
 /**
@@ -560,10 +591,11 @@ async function clickAddButtonAndWait(index) {
  *
  * @param {string} imageUrlOrData - Base64 data URL OR external image URL
  * @param {string} type - Image type ('character' or 'product')
- * @param {number} addIndex - Index of add button (0 = character, 1 = product)
+ * @param {number|HTMLElement} addIndexOrElement - Index of add button (0 = character, 1 = product) OR Element
  */
-async function uploadImageViaAddButton(imageUrlOrData, type, addIndex) {
-  log(`Uploading ${type} image via add button index ${addIndex}`, 'FlowContentScript', 'info', {
+async function uploadImageViaAddButton(imageUrlOrData, type, addIndexOrElement) {
+  log(`Uploading ${type} image via add button`, 'FlowContentScript', 'info', {
+    target: typeof addIndexOrElement === 'number' ? `index ${addIndexOrElement}` : 'element',
     urlType: imageUrlOrData?.startsWith('data:') ? 'base64' : 'external',
     urlPreview: imageUrlOrData?.substring(0, 50)
   });
@@ -593,7 +625,7 @@ async function uploadImageViaAddButton(imageUrlOrData, type, addIndex) {
   // Step 2: Click add button and get input
   // ========================================
   log('Clicking add button to open file picker...', 'FlowContentScript', 'debug');
-  const fileInput = await clickAddButtonAndWait(addIndex);
+  const fileInput = await clickAddButtonAndWait(addIndexOrElement);
 
   // ========================================
   // Step 3: Upload File to input
@@ -795,33 +827,37 @@ async function _uploadFileToInput(inputElement, file) {
 // ============================================================================
 
 /**
- * Configure Google Flow settings
+ * Configure Google Flow settings (Refactored v4.1)
+ * - Model → Veo 3.1 (Quality) [Phase 2]
  * - Aspect Ratio → Portrait (9:16)
  * - Output per prompt → 1
  *
  * Flow:
- * 1. Click tune icon (open settings panel)
- * 2. Click Aspect Ratio dropdown
- * 3. Select "Portrait"
- * 4. Click Output per prompt dropdown
- * 5. Select "1"
+ * 1. Stabilization (Wait) [Phase 3]
+ * 2. Click tune icon (Proximity-based targeting) [Phase 1]
+ * 3. Enforce options (Model, Ratio, Output) [Phase 2]
  *
  * @returns {Promise<boolean>} true สำเร็จ, false ไม่สำเร็จ
  */
 async function configureSettings() {
-  log('Configuring Google Flow settings...', 'FlowContentScript', 'info');
+  log('Configuring Google Flow settings (v4.1 Refactor)...', 'FlowContentScript', 'info');
 
   try {
+    // ========================================
+    // Phase 3: Interaction Stabilization
+    // ========================================
+    // Wait for latent animations/state updates
+    await sleep(3000);
+    
     // Random mouse wander (simulate looking around)
     await randomMouseWander(1, 2);
 
     // ========================================
     // Step 1: Click tune icon (open settings panel)
+    // Phase 1: Proximity-Based Targeting
     // ========================================
-    log('Step 1: Clicking tune icon to open settings panel', 'FlowContentScript', 'debug');
+    log('Step 1: Clicking tune icon (Proximity Search)', 'FlowContentScript', 'debug');
 
-    // 🔧 FIX: Find tune icon by distance from textarea (not navbar!)
-    // Strategy: Find all tune icons, then pick the one closest to textarea
     let tuneIcon = null;
 
     const textarea = document.querySelector('#PINHOLE_TEXT_AREA_ELEMENT_ID');
@@ -829,38 +865,44 @@ async function configureSettings() {
       log('Textarea not found - cannot locate tune icon', 'FlowContentScript', 'warn');
     } else {
       // Find all buttons with aria-haspopup="dialog" (settings buttons)
-      const allSettingsButtons = document.querySelectorAll('button[aria-haspopup="dialog"]');
+      // const allSettingsButtons = document.querySelectorAll('button[aria-haspopup="dialog"]'); 
+      // Note: :contains is not standard CSS, so we use filter below
 
-      log(`Found ${allSettingsButtons.length} settings buttons, finding closest to textarea...`, 'FlowContentScript', 'debug');
+      const candidates = Array.from(document.querySelectorAll('button')).filter(btn => {
+        const hasPopup = btn.getAttribute('aria-haspopup') === 'dialog';
+        const icon = btn.querySelector('i');
+        const hasTuneIcon = icon && (icon.textContent?.includes('tune') || icon.textContent?.includes('settings'));
+        return hasPopup || hasTuneIcon;
+      });
+
+      log(`Found ${candidates.length} settings buttons, finding closest to textarea...`, 'FlowContentScript', 'debug');
 
       let closestDistance = Infinity;
       const textareaRect = textarea.getBoundingClientRect();
+      const MAX_DISTANCE = 500; // Constraint: 500px radius
 
       // Find the tune icon closest to textarea (not navbar!)
-      for (const btn of allSettingsButtons) {
-        const icon = btn.querySelector('i');
-        if (icon && icon.textContent?.includes('tune')) {
-          const btnRect = btn.getBoundingClientRect();
+      for (const btn of candidates) {
+        const btnRect = btn.getBoundingClientRect();
 
-          // Calculate vertical distance (ignore horizontal distance)
-          const distance = Math.abs(btnRect.top - textareaRect.top);
+        // Calculate vertical distance (ignore horizontal distance)
+        const distance = Math.abs(btnRect.top - textareaRect.top);
 
-          log(`Tune icon found at distance ${distance}px from textarea`, 'FlowContentScript', 'debug', {
-            distance,
-            btnTop: btnRect.top,
-            textareaTop: textareaRect.top
-          });
+        log(`Tune icon found at distance ${distance}px from textarea`, 'FlowContentScript', 'debug', {
+          distance,
+          btnTop: btnRect.top,
+          textareaTop: textareaRect.top
+        });
 
-          // Pick the closest one (should be within 500px for textarea panel)
-          if (distance < closestDistance && distance < 500) {
-            closestDistance = distance;
-            tuneIcon = btn;
-          }
+        // Pick the closest one (should be within 500px for textarea panel)
+        if (distance < closestDistance && distance < MAX_DISTANCE) {
+          closestDistance = distance;
+          tuneIcon = btn;
         }
       }
 
       if (tuneIcon) {
-        log(`Tune icon found at ${closestDistance}px from textarea`, 'FlowContentScript', 'info');
+        log(`Tune icon selected at ${closestDistance}px from textarea`, 'FlowContentScript', 'info');
       } else {
         log('No tune icon found near textarea (may be in navbar)', 'FlowContentScript', 'warn');
       }
@@ -872,153 +914,137 @@ async function configureSettings() {
     } else {
       log('Tune icon found, clicking...', 'FlowContentScript', 'info');
       await humanClick(tuneIcon);
-      await sleep(500 + Math.random() * 500);
+      await sleep(1500 + Math.random() * 500); // Increased wait time for panel
     }
 
-    // Wait for settings panel to appear
-    await sleep(800 + Math.random() * 400);
+    // Wait for settings panel
+    await sleep(2000); 
 
     // ========================================
-    // Step 2: Click Aspect Ratio dropdown
+    // Phase 2: Sequential Choice Enforcement
     // ========================================
-    log('Step 2: Clicking Aspect Ratio dropdown', 'FlowContentScript', 'debug');
 
-    // Find Aspect Ratio button (from logs.md)
-    // <button><span class="...">Aspect Ratio</span><span>...Landscape (16:9)</span></button>
-    // 🔧 FIX: Use visible: false - buttons may be in DOM but not "visible" according to getBoundingClientRect
-    const aspectRatioBtn = await findElement([
-      'button:has([class*="sc-4b3fbad9-3"])',  // Styled container
-      'button'                                    // Last resort
-    ], {
-      timeout: 5000,
-      visible: false  // ← Fix: Don't check visibility, some elements are in DOM but report as not visible
-    });
-
-    // Filter by text content (find button containing "Aspect Ratio")
-    if (aspectRatioBtn) {
-      const allButtons = document.getElementsByTagName('button');
-      let aspectRatioButton = null;
-
-      for (const btn of allButtons) {
-        const text = btn.textContent || '';
-        if (text.includes('Aspect Ratio') || (text.includes('Ratio') && text.includes('16:9'))) {
-          aspectRatioButton = btn;
-          log('Aspect Ratio button found by text', 'FlowContentScript', 'info', {
-            text: text.substring(0, 50)
-          });
-          break;
-        }
+    // ----------------------------------------
+    // Step 2: Model Selection (Veo 3.1) - NEW
+    // ----------------------------------------
+    log('Step 2: Enforcing Model Selection (Veo 3.1)', 'FlowContentScript', 'debug');
+    
+    // Find Model button (usually first in list or labeled)
+    const allButtons = document.querySelectorAll('button, [role="combobox"]');
+    let modelButton = null;
+    
+    for (const btn of allButtons) {
+      const text = btn.textContent || '';
+      // Look for "Veo" or "Model" or "Quality"
+      if (text.includes('Veo') || text.includes('Model')) {
+         modelButton = btn;
+         break;
       }
+    }
 
-      if (aspectRatioButton) {
-        await humanClick(aspectRatioButton);
-        await sleep(500 + Math.random() * 300);
+    if (modelButton) {
+      log('Model button found', 'FlowContentScript', 'info', { text: modelButton.textContent?.substring(0, 30) });
+      
+      // Even if it says "Veo 3.1", we might want to click to be sure (Aggressive)
+      // Or checking text:
+      if (!modelButton.textContent.includes('3.1')) {
+         await humanClick(modelButton);
+         await sleep(1000);
+         
+         // Select Veo 3.1 option
+         const options = document.querySelectorAll('[role="option"], [role="menuitem"]');
+         for (const opt of options) {
+            if (opt.textContent.includes('Veo') && (opt.textContent.includes('3.1') || opt.textContent.includes('Quality'))) {
+               log('Selecting Veo 3.1 option...', 'FlowContentScript', 'info');
+               await humanClick(opt);
+               await sleep(1000);
+               break;
+            }
+         }
+      } else {
+         log('Veo 3.1 already selected', 'FlowContentScript', 'info');
+      }
+    } else {
+      log('Model button not found (skipping)', 'FlowContentScript', 'warn');
+    }
 
-        // ========================================
-        // Step 3: Select "Portrait" option (index 1)
-        // ========================================
-        log('Step 3: Selecting Portrait option (index 1)', 'FlowContentScript', 'debug');
+    await thinkingPause(500, 1000);
 
-        // Poll for dropdown options to appear
-        for (let i = 0; i < 15; i++) {
-          await sleep(200);
+    // ----------------------------------------
+    // Step 3: Aspect Ratio (Portrait 9:16)
+    // ----------------------------------------
+    log('Step 3: Clicking Aspect Ratio dropdown', 'FlowContentScript', 'debug');
 
-          // Find all options in the dropdown
-          // From DOM: <div role="option">Landscape (16:9)</div>, <div role="option">Portrait (9:16)</div>
-          const options = document.querySelectorAll('[role="option"]');
+    // Find Aspect Ratio button
+    let aspectRatioButton = null;
+    for (const btn of allButtons) {
+      const text = btn.textContent || '';
+      if (text.includes('Aspect Ratio') || (text.includes('Ratio') && text.includes('16:9'))) {
+        aspectRatioButton = btn;
+        break;
+      }
+    }
 
-          if (options.length >= 2) {
-            log(`Found ${options.length} aspect ratio options`, 'FlowContentScript', 'debug', {
-              options: Array.from(options).map(opt => opt.textContent?.trim())
-            });
+    if (aspectRatioButton) {
+      log('Aspect Ratio button found', 'FlowContentScript', 'info');
+      await humanClick(aspectRatioButton);
+      await sleep(500 + Math.random() * 300);
 
-            // Index 0 = Landscape (16:9), Index 1 = Portrait (9:16)
-            const portraitOption = options[1];
+      // Select "Portrait" option (index 1)
+      log('Selecting Portrait option...', 'FlowContentScript', 'debug');
 
-            log('Portrait option found (index 1), clicking...', 'FlowContentScript', 'info', {
-              text: portraitOption.textContent?.trim()
-            });
-
-            await humanClick(portraitOption);
-            await sleep(400 + Math.random() * 300);
-            break;
+      // Poll for dropdown options
+      for (let i = 0; i < 15; i++) {
+        await sleep(200);
+        const options = document.querySelectorAll('[role="option"]');
+        if (options.length >= 2) {
+          // Index 0 = Landscape, Index 1 = Portrait
+          const portraitOption = options[1];
+          if (portraitOption && portraitOption.textContent.includes('9:16')) {
+             log('Portrait option found, clicking...', 'FlowContentScript', 'info');
+             await humanClick(portraitOption);
+             await sleep(500);
+             break;
           }
         }
-
-        // Thinking pause
-        await thinkingPause(500, 1200);
       }
     }
 
-    // ========================================
+    await thinkingPause(500, 1000);
+
+    // ----------------------------------------
     // Step 4: Click Output per prompt dropdown
-    // ========================================
+    // ----------------------------------------
     log('Step 4: Clicking Output per prompt dropdown', 'FlowContentScript', 'debug');
 
-    // Find Output button (from logs.md)
-    // <button><span class="...">Outputs per prompt</span><span>2</span></button>
-    // 🔧 FIX: Use visible: false - buttons may be in DOM but not "visible"
-    const outputBtn = await findElement([
-      'button:has([class*="sc-65325eee-9"])',  // Styled container
-      'button'                                   // Last resort
-    ], {
-      timeout: 5000,
-      visible: false  // ← Fix: Don't check visibility
-    });
-
-    // Filter by text content (find button containing "Outputs per prompt")
-    if (outputBtn) {
-      const allButtons = document.getElementsByTagName('button');
-      let outputButton = null;
-
-      for (const btn of allButtons) {
-        const text = btn.textContent || '';
-        if (text.includes('Outputs per prompt') || (text.includes('Outputs') && text.includes('prompt'))) {
-          outputButton = btn;
-          log('Output per prompt button found by text', 'FlowContentScript', 'info', {
-            text: text.substring(0, 50)
-          });
-          break;
-        }
+    let outputButton = null;
+    for (const btn of allButtons) {
+      const text = btn.textContent || '';
+      if (text.includes('Outputs per prompt') || (text.includes('Outputs') && text.includes('prompt'))) {
+        outputButton = btn;
+        break;
       }
+    }
 
-      if (outputButton) {
-        await humanClick(outputButton);
-        await sleep(500 + Math.random() * 300);
+    if (outputButton) {
+      log('Output button found', 'FlowContentScript', 'info');
+      await humanClick(outputButton);
+      await sleep(500 + Math.random() * 300);
 
-        // ========================================
-        // Step 5: Select "1" option (index 0)
-        // ========================================
-        log('Step 5: Selecting "1" output option (index 0)', 'FlowContentScript', 'debug');
-
-        // Poll for dropdown options to appear
-        for (let i = 0; i < 15; i++) {
-          await sleep(200);
-
-          // Find all options in the dropdown
-          // From DOM: <div role="option">1</div>, <div role="option">2</div>, ...
-          const options = document.querySelectorAll('[role="option"]');
-
-          if (options.length >= 1) {
-            log(`Found ${options.length} output options`, 'FlowContentScript', 'debug', {
-              options: Array.from(options).map(opt => opt.textContent?.trim())
-            });
-
-            // Index 0 = "1", Index 1 = "2" (default), Index 2 = "3", ...
-            const optionOne = options[0];
-
-            log('Option "1" found (index 0), clicking...', 'FlowContentScript', 'info', {
-              text: optionOne.textContent?.trim()
-            });
-
-            await humanClick(optionOne);
-            await sleep(400 + Math.random() * 300);
-            break;
+      // Select "1" option
+      log('Selecting "1" output option...', 'FlowContentScript', 'debug');
+      for (let i = 0; i < 15; i++) {
+        await sleep(200);
+        const options = document.querySelectorAll('[role="option"]');
+        if (options.length >= 1) {
+          const optionOne = options[0]; // Assuming first option is 1
+          if (optionOne) {
+             log('Option 1 found, clicking...', 'FlowContentScript', 'info');
+             await humanClick(optionOne);
+             await sleep(500);
+             break;
           }
         }
-
-        // Thinking pause
-        await thinkingPause(500, 1200);
       }
     }
 
