@@ -16,7 +16,7 @@
 
 // Flow States enumeration
 const FLOW_STATES = {
-  // Image Gen States
+  // Unified Flow States (Image + Video)
   IDLE: 'IDLE',
   START: 'START',
   CONFIGURE_SETTINGS: 'CONFIGURE_SETTINGS',
@@ -27,11 +27,8 @@ const FLOW_STATES = {
   COMPLETED: 'COMPLETED',
   ERROR: 'ERROR',
   
-  // Video Gen States (Phase 3)
-  SWITCH_MODE: 'SWITCH_MODE',
-  UPLOAD_START_FRAME: 'UPLOAD_START_FRAME',
-  FILL_VIDEO_PROMPT: 'FILL_VIDEO_PROMPT',
-  GENERATE_VIDEO: 'GENERATE_VIDEO'
+  // Video-Specific Entry (Unified Pipeline After This)
+  SWITCH_MODE: 'SWITCH_MODE'
 };
 
 // Current state
@@ -92,16 +89,13 @@ function isValidTransition(from, to) {
     [FLOW_STATES.IDLE]: [FLOW_STATES.START],
     [FLOW_STATES.START]: [FLOW_STATES.CONFIGURE_SETTINGS, FLOW_STATES.SWITCH_MODE, FLOW_STATES.ERROR],
     [FLOW_STATES.CONFIGURE_SETTINGS]: [FLOW_STATES.FILL_IMAGES, FLOW_STATES.ERROR],
-    // Image Gen Flow
+    // Unified Pipeline (Image + Video)
     [FLOW_STATES.FILL_IMAGES]: [FLOW_STATES.FILL_PROMPT, FLOW_STATES.ERROR],
     [FLOW_STATES.FILL_PROMPT]: [FLOW_STATES.GENERATE, FLOW_STATES.ERROR],
     [FLOW_STATES.GENERATE]: [FLOW_STATES.WAIT_RESULT, FLOW_STATES.ERROR],
-    // Video Gen Flow
-    [FLOW_STATES.SWITCH_MODE]: [FLOW_STATES.UPLOAD_START_FRAME, FLOW_STATES.ERROR],
-    [FLOW_STATES.UPLOAD_START_FRAME]: [FLOW_STATES.FILL_VIDEO_PROMPT, FLOW_STATES.ERROR],
-    [FLOW_STATES.FILL_VIDEO_PROMPT]: [FLOW_STATES.GENERATE_VIDEO, FLOW_STATES.ERROR],
-    [FLOW_STATES.GENERATE_VIDEO]: [FLOW_STATES.WAIT_RESULT, FLOW_STATES.ERROR],
-    // Common
+    // Video Entry Point (Converges to Unified Pipeline)
+    [FLOW_STATES.SWITCH_MODE]: [FLOW_STATES.CONFIGURE_SETTINGS, FLOW_STATES.ERROR],
+    // Common Endpoints
     [FLOW_STATES.WAIT_RESULT]: [FLOW_STATES.COMPLETED, FLOW_STATES.ERROR],
     [FLOW_STATES.COMPLETED]: [FLOW_STATES.IDLE],
     [FLOW_STATES.ERROR]: [FLOW_STATES.IDLE]
@@ -170,18 +164,9 @@ async function executeState(state, data = {}) {
           await window.ImageService.handleImageWaitResult(data);
         }
         break;
-      // Video Gen Handlers
+      // Video Entry Point (Converges to Unified Pipeline)
       case FLOW_STATES.SWITCH_MODE:
         await window.VideoService.handleSwitchMode(data);
-        break;
-      case FLOW_STATES.UPLOAD_START_FRAME:
-        await handleUploadStartFrameState(data);
-        break;
-      case FLOW_STATES.FILL_VIDEO_PROMPT:
-        await handleFillVideoPromptState(data);
-        break;
-      case FLOW_STATES.GENERATE_VIDEO:
-        await handleGenerateVideoState(data);
         break;
       case FLOW_STATES.COMPLETED:
         await handleCompletedState(data);

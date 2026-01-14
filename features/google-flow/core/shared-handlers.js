@@ -172,21 +172,22 @@ async function handleFillImages(data) {
  * Works for BOTH Image and Video modes
  */
 async function handleFillPrompt(data) {
-  log('FILL_PROMPT State: Filling prompt', 'SharedHandlers', 'info');
+  const mode = getCurrentMode();
+  log(`FILL_PROMPT State: Filling prompt (Mode: ${mode})`, 'SharedHandlers', 'info');
 
   if (await checkStop()) {
     return transitionTo(FLOW_STATES.ERROR, { reason: 'Stop requested' });
   }
 
   const product = getCurrentProduct();
-  const prompt = data?.mode === 'video' ? product?.videoPrompt : product?.imagePrompt;
+  const prompt = mode === 'video' ? product?.videoPrompt : product?.imagePrompt;
 
   if (!product || !prompt) {
     return transitionTo(FLOW_STATES.ERROR, { reason: 'No prompt available' });
   }
 
   log('Prompt details', 'SharedHandlers', 'debug', {
-    mode: data?.mode || 'image',
+    mode: mode,
     promptLength: prompt.length,
     promptPreview: prompt.substring(0, 100)
   });
