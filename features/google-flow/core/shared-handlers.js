@@ -108,7 +108,10 @@ async function handleFillImages(data) {
 
       try {
         // Use generatedImageUrl for Video Mode (First Frame)
-        await uploadImageViaAddButton(product.generatedImageUrl, 'first_frame', 0);
+        // 🔧 FIX v4.0: Use VideoService.uploadStartFrame (Targeted Slot Logic) instead of direct index 0
+        log('[Video Mode] Delegating upload to VideoService.uploadStartFrame...', 'SharedHandlers', 'debug');
+        await window.VideoService.uploadStartFrame(product.generatedImageUrl);
+        
         uploadedImages.firstFrame = true;
         window.FlowSchema.setUploadedImages(uploadedImages);
         log('[Video Mode] First Frame upload marked complete', 'SharedHandlers', 'info');
@@ -211,7 +214,31 @@ async function handleFillPrompt(data) {
   }
 
   const product = getCurrentProduct();
-  const prompt = mode === 'video' ? product?.videoPrompt : product?.imagePrompt;
+  
+  // 🔧 FIX v3.0: Mode-Strict Prompt Selection & Serialization
+  let prompt = '';
+  
+  if (mode === 'video') {
+      const videoPromptRaw = product?.videoPrompt;
+      if (!videoPromptRaw) {
+          return transitionTo(FLOW_STATES.ERROR, { reason: 'No videoPrompt available' });
+      }
+      // Ensure JSON is stringified for Video Mode
+      if (typeof videoPromptRaw === 'object') {
+          try {
+              prompt = JSON.stringify(videoPromptRaw);
+              log('Serialized videoPrompt JSON object', 'SharedHandlers', 'debug');
+          } catch (e) {
+              log('Failed to stringify videoPrompt', 'SharedHandlers', 'error');
+              return transitionTo(FLOW_STATES.ERROR, { reason: 'Invalid videoPrompt JSON' });
+          }
+      } else {
+          prompt = String(videoPromptRaw); // Trust string input if already stringified
+      }
+  } else {
+      // Image Mode
+      prompt = product?.imagePrompt;
+  }
 
   if (!product || !prompt) {
     return transitionTo(FLOW_STATES.ERROR, { reason: 'No prompt available' });

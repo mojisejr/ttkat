@@ -33,7 +33,8 @@ const VIDEO_SELECTORS = {
   modeTrigger: [
     'button[role="combobox"]',  // Primary: ARIA combobox role
     'button:has(span:contains("Frames to Video"))',  // Fallback: text-based
-    'button:has(span:contains("Text to Video"))'
+    'button:has(span:contains("Video"))', // Generic
+    'button' // Fallback for Proximity Search
   ],
 
   // Mode menu (listbox container)
@@ -47,6 +48,20 @@ const VIDEO_SELECTORS = {
     '[role="option"]',  // Primary: ARIA option role
     'button:has(span:contains("Frames to Video"))',  // Specific mode options
     'button:has(span:contains("Text to Video"))'
+  ],
+  
+  // Tune Button (Settings) - Proximity Target
+  tuneButton: [
+      'button:has(i)',
+      'button',
+      'i.material-icons-outlined',
+      'i.google-symbols'
+  ],
+  
+  // Add Button (Frame Slot) - Proximity Target
+  addFrameButton: [
+      'button:has(i)',
+      'button'
   ]
 };
 
@@ -193,143 +208,75 @@ async function switchMode(targetMode) {
 
 /**
  * Upload Start Frame for Video
- * Uses the same add button mechanism but ensures we are in Frames to Video mode first
+ * Uses Proximity Logic to find the "Add" button nearest to the Textarea
  * @param {string} imageUrl - URL of the start frame image
  * @returns {Promise<void>}
  */
 async function uploadStartFrame(imageUrl) {
    log('Uploading Start Frame for Video (Frames to Video)...', 'VideoService', 'info');
 
-   // Helper: Find the specific container button
-   const findFirstFrameBtn = () => Array.from(document.querySelectorAll('button'))
-       .find(btn => btn.textContent.includes('First Frame'));
-
-   // 1. Clear existing image if present
-   let firstFrameBtn = findFirstFrameBtn();
-   
-   if (firstFrameBtn) {
-      // Check for close/remove icon inside the button
-      const closeButton = firstFrameBtn.querySelector('.material-icons, .google-symbols, i');
-      const hasCloseIcon = closeButton && (
-          closeButton.textContent.includes('close') || 
-          closeButton.textContent.includes('cancel') ||
-          closeButton.classList.contains('close') ||
-          closeButton.classList.contains('fJfKrq') // Specific class from logs
-      );
-      
-      if (hasCloseIcon) {
-          log('Existing image found in First Frame slot. Clearing it first...', 'VideoService', 'info');
-          
-          // Click to remove
-          await humanClick(firstFrameBtn);
-          
-          // CRITICAL FIX: Poll for button to transition to "ready to upload" state
-          // Wait for React to re-render and button to show "add" icon (not "close")
-          let buttonReady = false;
-          for (let i = 0; i < 30; i++) { // 6 seconds max
-              await sleep(200);
-              
-              // Re-query all buttons because DOM structure might have changed
-              const allAddButtons = findAllAddButtons();
-              if (allAddButtons.length === 0) {
-                  continue; // Still transitioning, keep polling
-              }
-              
-              // Check if first button is in "add" state (ready for upload)
-              const firstBtn = allAddButtons[0];
-              const iconText = firstBtn?.querySelector('i')?.textContent || '';
-              const buttonText = firstBtn?.textContent || '';
-              
-              // Button is ready if:
-              // - It has "add" text/icon AND
-              // - It does NOT have "close" or "cancel" icon
-              const hasAddIcon = iconText.includes('add') || buttonText.includes('add');
-              const hasCloseIcon = iconText.includes('close') || iconText.includes('cancel');
-              
-              if (hasAddIcon && !hasCloseIcon) {
-                  buttonReady = true;
-                  log('Button transitioned to "ready" state (add icon present)', 'VideoService', 'info');
-                  break;
-              }
-              
-              if (i % 5 === 0) {
-                  log(`Polling for button state transition... (${i}/30)`, 'VideoService', 'debug');
-              }
-          }
-          
-          if (!buttonReady) {
-              throw new Error('Button did not return to "add" state after clearing. React render timeout.');
-          }
-          
-          await sleep(500); // Final pause for any remaining React effects
-      }
-   }
-
-   // 2. Upload the correct imageUrl
-   // Re-get all buttons because clearing might have triggered a re-render
-   const allButtons = findAllAddButtons();
-   
-   if (allButtons.length === 0) {
-       throw new Error('Critical: No upload buttons found on page. UI may not be ready.');
-   }
-   
-   // SMART TARGETING: Try to find "First Frame" in button or nearby context
-   // But since Google Flow buttons only contain "add" text (without aria-label),
-   // we use POSITIONAL LOGIC: In "Frames to Video" mode, the first upload button
-   // is ALWAYS the "First Frame" slot by design.
-   let targetIndex = allButtons.findIndex(btn => {
-       // Try to find via text content (rare, but worth checking)
-       if (btn.textContent.includes('First Frame')) return true;
+   // 1. Clear existing image if present (Proximity: First Frame button near prompt)
+   try {
+       const closeButton = await window.FlowUtils.findElementNear(
+           ['button:has(i)', 'i'], 
+           'textarea#PINHOLE_TEXT_AREA_ELEMENT_ID', 
+           { iconText: 'close', timeout: 2000 }
+       );
        
-       // Try to find via parent/sibling context
-       const parentText = btn.parentElement?.textContent || '';
-       if (parentText.includes('First Frame')) return true;
-       
-       return false;
-   });
+       if (closeButton) {
+           log('Existing image found in First Frame slot. Clearing it first...', 'VideoService', 'info');
+           await humanClick(closeButton);
+           await sleep(1000);
+       }
+   } catch (e) { /* ignore cleanup errors */ }
+
+   // 2. Find Target Slot (The First "Add" button near the prompt)
+   const targetButton = await window.FlowUtils.findElementNear(
+       VIDEO_SELECTORS.addFrameButton,
+       'textarea#PINHOLE_TEXT_AREA_ELEMENT_ID',
+       { iconText: 'add', timeout: 5000 }
+   );
    
-   // Smart Fallback: Use Index 0 (First Button = First Frame in Video Mode)
-   if (targetIndex === -1) {
-       log('Could not identify "First Frame" by text. Using positional logic (Index 0)', 'VideoService', 'info');
-       targetIndex = 0;
+   if (!targetButton) {
+       log('Critical: Could not locate Frame Slot button via Proximity. Falling back to Index 0.', 'VideoService', 'warn');
+       return uploadImageViaAddButton(imageUrl, 'start_frame', 0);
    }
    
-   log(`Targeting upload button at index ${targetIndex} for Start Frame`, 'VideoService', 'info');
-   return uploadImageViaAddButton(imageUrl, 'start_frame', targetIndex);
+   log('Targeting specific button element for Start Frame (Found via Proximity)', 'VideoService', 'info');
+   
+   // 3. Upload the correct imageUrl
+   await window.FlowUtils.uploadImageViaAddButton(imageUrl, 'start_frame', targetButton);
 }
 
-// ============================================================================
-// VIDEO SETTINGS CONFIGURATION
-// ============================================================================
-
 /**
- * Configure Video Settings (Veo 3.1 - Quality Selection)
- * Automates clicking Tune menu and selecting "Veo 3.1 - Quality" model
+ * Configure Video Settings (Veo 3.1)
+ * Uses Proximity Logic (v4.4) to avoid Header traps
  * @returns {Promise<boolean>} - True if configured successfully
  */
 async function configureVideoSettings() {
   log('CONFIGURE_VIDEO_SETTINGS: Selecting Veo 3.1 - Quality model', 'VideoService', 'info');
 
+  // 🔧 FIX v4.0: Wait for UI to stabilize after mode switch (prevent click interception)
+  await sleep(3000);
+
   try {
-    // 1. Find Tune button (usually has text "Tune" or settings icon)
-    const tuneButton = await findElement([
-      'button:has-text("Tune")',
-      'button:has(i:has-text("tune"))',
-      'button[aria-label*="Tune"]',
-      'button[aria-label*="Settings"]'
-    ], { timeout: 5000 });
+    // 1. Find Tune button using Proximity Logic (Nearest to Textarea)
+    const tuneButton = await window.FlowUtils.findElementNear(
+        VIDEO_SELECTORS.tuneButton, 
+        'textarea#PINHOLE_TEXT_AREA_ELEMENT_ID', 
+        { iconText: 'tune', timeout: 5000 }
+    );
 
     if (!tuneButton) {
-      log('Tune button not found, skipping video settings', 'VideoService', 'warn');
+      log('Tune button not found (Proximity Search Failed), skipping video settings', 'VideoService', 'warn');
       return false;
     }
 
-    log('Found Tune button, clicking...', 'VideoService', 'debug');
+    log('Found Tune button via Proximity, clicking...', 'VideoService', 'debug');
     await humanClick(tuneButton);
-    await sleep(800 + Math.random() * 400); // Wait for menu animation
+    await sleep(2000); // Wait for menu animation
 
     // 2. Find "Veo 3.1 - Quality" option in the menu
-    // Strategy: Look for text containing "Veo 3.1" AND "Quality"
     const qualityOptions = Array.from(document.querySelectorAll('button, [role="option"], [role="menuitem"]'))
       .filter(el => {
         const text = el.textContent || '';
@@ -346,7 +293,7 @@ async function configureVideoSettings() {
     const qualityOption = qualityOptions[0];
     log(`Found "${qualityOption.textContent.trim()}", selecting...`, 'VideoService', 'info');
     await humanClick(qualityOption);
-    await sleep(1000 + Math.random() * 500); // Wait for selection to apply
+    await sleep(2000); // Wait for selection to apply
 
     log('✅ Video settings configured: Veo 3.1 - Quality', 'VideoService', 'info');
     return true;

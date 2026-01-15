@@ -42,7 +42,7 @@ const SELECTORS = {
   // Prompt input - Use ACTUAL ID from real DOM!
   // Source: google-flow-structure.md line 4.1
   promptInput: [
-    'textarea#PINHOLE_TEXT_AREA_ELEMENT_ID',  // ← REAL ID (PRIMARY)
+    'textarea#PINHOLE_TEXT_AREA_ELEMENT_ID',  // ← REAL ID (PRIMARY - ANCHOR)
     'textarea[placeholder*="Generate an image"]',  // Fallback: placeholder text
     'textarea.sc-e586993-0',  // Fallback: styled-components class (may change)
     'textarea'  // Last resort
@@ -60,19 +60,22 @@ const SELECTORS = {
   // Add button (+) - Use icon text
   // Source: google-flow-structure.md line 7
   addButton: [
-    'button:has(i.google-symbols)',  // Button with google-symbols
-    'i.google-symbols',  // Icon element
-    'button.sc-d02e9a37-1',  // styled-components class (may change)
-    'button'  // Last resort (will use textMatch: 'add')
+    'button:has(i.google-symbols)',
+    'i.google-symbols',
+    'button:has(i.material-icons)', // Added material-icons support
+    'i.material-icons',
+    'button.sc-d02e9a37-1',
+    'button'
   ],
 
   // Tune icon (for settings)
   // Source: google-flow-structure.md line 5
   tuneIcon: [
     'button:has(i)',  // Button with icon
-    'i.google-symbols',  // Icon element
-    'i.material-icons',  // Fallback
-    '[aria-haspopup="dialog"]'  // Fallback: aria attribute
+    'i.google-symbols',
+    'i.material-icons',
+    'i.material-icons-outlined', // Added from Probe Discovery
+    '[aria-haspopup="dialog"]'
   ],
 
   // Generated image result
@@ -125,6 +128,101 @@ const SELECTORS = {
   modeMenu: '[role="listbox"], [role="menu"]',
   modeOption: '[role="option"], [role="menuitem"]'
 };
+
+// ============================================================================
+// PROXIMITY LOGIC (v4.4 Enhancement)
+// ============================================================================
+
+/**
+ * Find element physically closest to an Anchor element (Vertical Distance)
+ * Used to distinguish identically named buttons (e.g., Tune vs Header Settings)
+ * 
+ * @param {string|string[]} targetSelectors - Selector(s) for the candidates
+ * @param {string} anchorSelector - Selector for the anchor (e.g., textarea#PINHOLE...)
+ * @param {Object} options - { textMatch, iconText }
+ */
+async function findElementNear(targetSelectors, anchorSelector, options = {}) {
+  const { textMatch, iconText, timeout = 5000 } = options;
+  const startTime = Date.now();
+
+  log(`findElementNear: Finding target near ${anchorSelector}`, 'FlowContentScript', 'debug');
+
+  while (Date.now() - startTime < timeout) {
+    // 1. Find Anchor
+    const anchor = document.querySelector(anchorSelector);
+    if (!anchor) {
+      log('Anchor not found, retrying...', 'FlowContentScript', 'debug');
+      await sleep(500);
+      continue;
+    }
+    
+    const anchorRect = anchor.getBoundingClientRect();
+    const anchorCenterY = anchorRect.top + (anchorRect.height / 2);
+
+    // 2. Find Candidates
+    let candidates = [];
+    if (typeof targetSelectors === 'string') targetSelectors = [targetSelectors];
+    
+    // Collect all candidates matching ANY selector (manual flatMap)
+    targetSelectors.forEach(sel => {
+       const els = Array.from(document.querySelectorAll(sel));
+       candidates = candidates.concat(els);
+    });
+
+    // Filter by text/icon if needed
+    if (textMatch || iconText) {
+      candidates = candidates.filter(el => {
+        let match = false;
+        // Text Match
+        if (textMatch && el.textContent.toLowerCase().includes(textMatch.toLowerCase())) match = true;
+        // Icon Match (innerText of i tag)
+        if (iconText) {
+            const hasIcon = Array.from(el.querySelectorAll('i, span.material-icons, span.google-symbols, i.material-icons, i.google-symbols')).some(i => 
+                i.textContent.toLowerCase().includes(iconText.toLowerCase())
+            );
+            if(hasIcon) match = true;
+            // Also check self if it is an icon
+            if((el.tagName === 'I' || el.tagName === 'SPAN') && el.textContent.toLowerCase().includes(iconText.toLowerCase())) match = true;
+        }
+        return match;
+      });
+    }
+
+    // 3. Score by Proximity (Min Distance)
+    let bestCandidate = null;
+    let minDistance = Infinity;
+
+    candidates.forEach(cand => {
+      // Exclude invisible
+      const rect = cand.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+
+      // Exclude Header/Top-bar explicitly (Safety Net)
+      if (rect.top < 50) return; // Header is usually top 0-60px
+
+      const dist = Math.abs(rect.top - anchorRect.top); // Vertical distance specific
+      
+      if (dist < minDistance) {
+        minDistance = dist;
+        bestCandidate = cand;
+      }
+    });
+
+    if (bestCandidate) {
+      log(`Found closest element (Distance: ${minDistance}px)`, 'FlowContentScript', 'info', {
+        tag: bestCandidate.tagName,
+        text: bestCandidate.textContent.substring(0,20),
+        y: bestCandidate.getBoundingClientRect().top
+      });
+      return bestCandidate;
+    }
+
+    await sleep(500);
+  }
+
+  log('findElementNear: Failed to find target', 'FlowContentScript', 'warn');
+  return null;
+}
 
 // ============================================================================
 // STATE TRACKING - Track upload progress across retries
@@ -827,15 +925,16 @@ async function _uploadFileToInput(inputElement, file) {
 // ============================================================================
 
 /**
- * Configure Google Flow settings (Refactored v4.2 - Strict Scoping)
- * - Tune Button: Locate INSIDE prompt container only (No title bar risk)
- * - Popover: Limit all searches to `div[role="dialog"]` (No click-outside risk)
- * - Selectors: Use semantic text matching ("Model", "Aspect Ratio", "Outputs per prompt")
+ * Configure Google Flow settings (Refactored v4.4 - Identity + Proximity)
+ * - Tune Button: Locate by IDENTITY (aria-haspopup="dialog" + "tune"/"settings" text)
+ * - ANCHOR: Uses #PINHOLE_TEXT_AREA_ELEMENT_ID as a gravitational center
+ * - FILTER: Strictly filters out Header buttons
+ * - PROXIMITY: Picks the candidate closest to the Prompt Textarea
  *
  * @returns {Promise<boolean>} true สำเร็จ, false ไม่สำเร็จ
  */
 async function configureSettings() {
-  log('Configuring Google Flow settings (v4.2 Strict Scoping)...', 'FlowContentScript', 'info');
+  log('Configuring Google Flow settings (v4.4 Identity + Proximity)...', 'FlowContentScript', 'info');
 
   try {
     // Wait for stabilization
@@ -843,58 +942,82 @@ async function configureSettings() {
     await randomMouseWander(1, 2);
 
     // ========================================
-    // Step 1: Click tune icon (Strict Container Scoping)
+    // Step 0: Anchor to Textarea (Gravity Well)
     // ========================================
-    log('Step 1: finding tune icon near textarea...', 'FlowContentScript', 'debug');
-
-    const textarea = document.querySelector('#PINHOLE_TEXT_AREA_ELEMENT_ID');
-    if (!textarea) {
-      log('Textarea not found - cannot locate settings container', 'FlowContentScript', 'warn');
-      return false;
+    const promptTextarea = document.getElementById('PINHOLE_TEXT_AREA_ELEMENT_ID');
+    let anchorY = 0;
+    
+    if (promptTextarea) {
+        const rect = promptTextarea.getBoundingClientRect();
+        anchorY = rect.top + (rect.height / 2); // Center of textarea
+        log(`⚓ Anchor Textarea found at Y=${Math.round(anchorY)}`, 'FlowContentScript', 'debug');
+    } else {
+        log('⚠️ Anchor Textarea (#PINHOLE_TEXT_AREA_ELEMENT_ID) NOT found. Falling back to pure Identity.', 'FlowContentScript', 'warn');
     }
 
-    // SCOPING STRATEGY:
-    // 1. Find the parent container that holds both textarea and settings
-    //    Based on DOM: div.sc-fd871d0e-2 is the container for buttons, 
-    //    and it is a sibling or close relative to textarea.
-    //    We traverse up 2-3 levels to find a container that has the tune button specific to this prompt.
+    // ========================================
+    // Step 1: Click tune icon (Identity + Proximity)
+    // ========================================
+    log('Step 1: finding tune icon by Identity + Proximity...', 'FlowContentScript', 'debug');
+
+    // Strategy: Find all buttons that open a dialog
+    // This filters out 90% of the page
+    const candidates = Array.from(document.querySelectorAll('button[aria-haspopup="dialog"], [role="button"][aria-haspopup="dialog"]'));
     
-    // Attempt 1: Look at siblings of textarea's container
-    // Textarea is usually in a wrapper. We go up to the main input box wrapper.
-    let container = textarea.parentElement; // Level 1
-    let tuneIcon = null;
+    log(`Found ${candidates.length} candidates with aria-haspopup="dialog"`, 'FlowContentScript', 'debug');
 
-    // Search up to 4 levels for a container that has a tune button
-    for (let i = 0; i < 4; i++) {
-        if (!container) break;
+    let bestCandidate = null;
+    let minDistance = Infinity;
 
-        // Look for our specific target: button with nested "Settings" text or aria-haspopup="dialog"
-        // AND it must NOT be in a header (heuristic check)
-        const candidates = container.querySelectorAll('button[aria-haspopup="dialog"]');
+    for (const btn of candidates) {
+        // 🛡️ EXCLUSION 1: Skip Header buttons (The "Edit Project" Trap)
+        if (btn.closest('header')) {
+            log('Skipping candidate inside <header> (Edit Project button)', 'FlowContentScript', 'debug');
+            continue;
+        }
+
+        // Get full text content including hidden spans and icon ligatures
+        const rawText = btn.textContent || '';
+        const lowerText = rawText.toLowerCase();
+
+        // 🔍 IDENTITY CHECK:
+        // 1. Must contain "tune" (Material Icon ligature) OR "settings" (A11y Label)
+        // 2. Must NOT contain "veo" or "imagen" (Status buttons next to it)
+        // 3. Must NOT contain "aspect" (Ratio button)
         
-        for (const btn of candidates) {
-            // Check inner text for "Settings" (Hidden span) or "tune" icon
-            const cleanText = btn.textContent?.toLowerCase() || '';
-            const hasTune = cleanText.includes('tune') || cleanText.includes('settings');
-            
-            if (hasTune) {
-                tuneIcon = btn;
-                log(`Tune button found at parent level ${i}`, 'FlowContentScript', 'debug');
-                break;
+        const isTune = lowerText.includes('tune') || lowerText.includes('settings');
+        const isModel = lowerText.includes('veo') || lowerText.includes('imagen');
+        const isRatio = lowerText.includes('aspect') || lowerText.includes('9:16') || lowerText.includes('16:9');
+
+        if (isTune && !isModel && !isRatio) {
+            // 📏 PROXIMITY CHECK:
+            // Calculate distance to Anchor Textarea
+            let distance = 0;
+            if (promptTextarea) {
+                const btnRect = btn.getBoundingClientRect();
+                const btnY = btnRect.top + (btnRect.height / 2);
+                distance = Math.abs(btnY - anchorY);
+            }
+
+            log(`Candidate found: "${rawText.substring(0, 15)}...". Distance to Anchor: ${Math.round(distance)}px`, 'FlowContentScript', 'debug');
+
+            // Logic: Pick the closest one
+            if (distance < minDistance) {
+                minDistance = distance;
+                bestCandidate = btn;
             }
         }
-        
-        if (tuneIcon) break;
-        container = container.parentElement;
     }
 
-    if (!tuneIcon) {
-        log('Tune icon not found in local scope... aborting to prevent misclick', 'FlowContentScript', 'warn');
-         return false;
+    if (!bestCandidate) {
+        log('❌ Tune icon NOT found by Identity + Proximity check. Aborting.', 'FlowContentScript', 'warn');
+        // Fallback or retry could happen here, but better to fail safe than misclick
+        return false;
     }
 
-    log('Tune icon found safely (Localized), clicking...', 'FlowContentScript', 'info');
-    await humanClick(tuneIcon);
+    log(`🎯 Target Locked: Tune/Settings button. Distance: ${Math.round(minDistance)}px`, 'FlowContentScript', 'info');
+    log('Clicking target...', 'FlowContentScript', 'info');
+    await humanClick(bestCandidate);
     
     // ========================================
     // Step 2: Wait for Popover & Scope Context
@@ -915,14 +1038,20 @@ async function configureSettings() {
     // Helper to find button INSIDE popover by label text
     const findButtonInPopover = (labelText) => {
         const allButtons = Array.from(popover.querySelectorAll('button'));
-        return allButtons.find(btn => btn.textContent?.includes(labelText));
+        // Relaxed match for case insensitivity
+        return allButtons.find(btn => btn.textContent?.toLowerCase().includes(labelText.toLowerCase()));
     };
 
     // ========================================
     // Step 3: Model Selection (Veo 3.1)
     // ========================================
     log('Configuring Model...', 'FlowContentScript', 'debug');
-    const modelBtn = findButtonInPopover('Model');
+    // Note: The button label inside the popover is usually just "Model" or the current value
+    // We look for the row/button that controls the model
+    let modelBtn = findButtonInPopover('Model');
+    // If not found by 'Model', try finding the button that says 'Veo' or 'Imagen' (current value)
+    if (!modelBtn) modelBtn = findButtonInPopover('Veo');
+    if (!modelBtn) modelBtn = findButtonInPopover('Imagen');
     
     if (modelBtn) {
         // Optimization: Check if already correct
@@ -1008,7 +1137,7 @@ async function configureSettings() {
          }
     }
 
-    log('Settings configuration completed (v4.2)', 'FlowContentScript', 'info');
+    log('Settings configuration completed (v4.3)', 'FlowContentScript', 'info');
     return true;
 
   } catch (error) {
@@ -1787,7 +1916,19 @@ async function handleStartState(data) {
 // Export entry point to global scope
 if (typeof window !== 'undefined') {
   window.handleStartState = handleStartState;
-  log('Entry point handleStartState() exported', 'FlowContentScript', 'info');
+  
+  // 🔧 FIX v4.4: Export Utility Functions for Service Modules
+  window.FlowUtils = {
+    findElementNear,
+    findElement,
+    findElements,
+    uploadImageViaAddButton, // Added for Video Gen
+    humanClick,
+    sleep,
+    log
+  };
+  
+  log('Entry point handleStartState() and FlowUtils exported', 'FlowContentScript', 'info');
 }
 
 // ============================================================================
