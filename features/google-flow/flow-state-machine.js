@@ -817,7 +817,7 @@ async function handleCompletedState(data) {
           productId: currentProduct?.id,
           state: 'COMPLETED',
           flowProjectUrl: data.flowProjectUrl,
-          videoUrl: data.videoUrl
+          videoUrl: data.videoUrl // Field name matches background.js expectation
         });
     } else {
         chrome.runtime.sendMessage({

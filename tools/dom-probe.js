@@ -2,8 +2,9 @@
   console.log("🚀 Starting DOM Probe...");
 
   // Config
-  const INTERACTIVE_TAGS = ['BUTTON', 'A', 'INPUT', 'TEXTAREA', 'SELECT', 'I'];
+  const INTERACTIVE_TAGS = ['BUTTON', 'A', 'INPUT', 'TEXTAREA', 'SELECT', 'I', 'VIDEO'];
   const INTERACTIVE_ROLES = ['button', 'link', 'textbox', 'listbox', 'option', 'menuitem'];
+  const MEDIA_TAGS = ['VIDEO', 'AUDIO', 'SOURCE'];
   
   function getSelector(el) {
     if (el.id) return `#${el.id}`;
@@ -39,9 +40,14 @@
     
     // Looser filter for container-like things that might be buttons
     const isPotentialButton = el.className && typeof el.className === 'string' && (el.className.includes('btn') || el.className.includes('button'));
+    
+    // Special capture for VIDEO elements (even if not visible)
+    const isVideoElement = el.tagName === 'VIDEO';
 
-    if (!isInteractiveTag && !isInteractiveRole && !hasGoogleIconCipher && !isPotentialButton) return;
-    if (!isVisible(el)) return;
+    if (!isInteractiveTag && !isInteractiveRole && !hasGoogleIconCipher && !isPotentialButton && !isVideoElement) return;
+    
+    // For video elements, capture even if not visible (might be playing)
+    if (!isVideoElement && !isVisible(el)) return;
 
     const rect = el.getBoundingClientRect();
     
@@ -65,6 +71,20 @@
       ariaLabel: el.getAttribute('aria-label'),
       title: el.getAttribute('title'),
       placeholder: el.getAttribute('placeholder'),
+      // Video-specific attributes
+      src: el.tagName === 'VIDEO' ? el.getAttribute('src') : null,
+      currentSrc: el.tagName === 'VIDEO' ? (el.currentSrc || null) : null,
+      poster: el.tagName === 'VIDEO' ? el.getAttribute('poster') : null,
+      controls: el.tagName === 'VIDEO' ? el.getAttribute('controls') : null,
+      // Capture <source> children if VIDEO
+      sources: el.tagName === 'VIDEO' ? Array.from(el.querySelectorAll('source')).map(s => ({
+        src: s.getAttribute('src'),
+        type: s.getAttribute('type')
+      })) : null,
+      // Capture data-* attributes for custom implementations
+      dataAttrs: Array.from(el.attributes)
+        .filter(attr => attr.name.startsWith('data-'))
+        .reduce((acc, attr) => ({ ...acc, [attr.name]: attr.value }), null) || null,
       rect: {
         top: Math.round(rect.top),
         left: Math.round(rect.left),
@@ -74,7 +94,10 @@
       hasReact: !!getReactProps(el),
       context: parents.join(' > '),
       // Special flag for our problematic "Tune" button
-      isTuneCandidate: el.innerText.includes('Tune') || el.textContent === 'tune' || (el.getAttribute('aria-label') || '').includes('Settings')
+      isTuneCandidate: el.innerText.includes('Tune') || el.textContent === 'tune' || (el.getAttribute('aria-label') || '').includes('Settings'),
+      // Video detection hints
+      isVideoElement: el.tagName === 'VIDEO',
+      isVisible: isVisible(el)
     });
   });
 
