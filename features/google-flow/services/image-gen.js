@@ -250,49 +250,92 @@ async function configureImageSettings() {
 /**
  * Pre-flight check: Ensure clean state before image generation
  * 
- * Problem: After video generation, Google Flow may remember the "videos" tab state
- * Solution: Reload page for clean state reset if coming from video flow
+ * Handles cases where Google Flow UI may be stuck in "Videos" tab mode:
+ * 1. Checks localStorage flag (from previous automation runs)
+ * 2. Mandatory DOM check for active tab (handles manual user switches)
  * 
- * Uses localStorage flag to track previous flow mode
- * - video flow sets 'lastFlowMode' = 'video' on completion
- * - image flow checks flag and reloads if necessary
- * - reload provides fresh React state, clean UI, no cascade failures
+ * If wrong mode detected:
+ * - Attempts to click "Images" tab
+ * - Fallback: Reloads page if UI doesn't stabilize
  * 
- * @returns {Promise<void>} - Completes immediately if clean, or initiates reload
+ * @returns {Promise<void>}
  */
 async function normalizeFlowStateBeforeImageGen() {
-  // Check localStorage flag from previous flow
+  log('Pre-flight normalization check...', 'ImageService', 'debug');
+
   const lastFlowMode = window.localStorage.getItem('lastFlowMode');
   const wasVideoFlow = lastFlowMode === 'video';
+
+  // Step 1: DOM Detection for Active Tab
+  // Note: Tab buttons use role="radio" and data-state="on"/"off"
+  const tabs = Array.from(document.querySelectorAll('button[role="radio"]'));
+  const videosTab = tabs.find(el => el.textContent.includes('Videos'));
+  const imagesTab = tabs.find(el => el.textContent.includes('Images'));
   
-  log('Pre-flight normalization check', 'ImageService', 'debug', {
-    lastFlowMode,
-    wasVideoFlow,
-    currentUrl: window.location.href.substring(0, 100)
+  const isVideosActive = videosTab && (
+    videosTab.getAttribute('data-state') === 'on' || 
+    videosTab.getAttribute('aria-checked') === 'true'
+  );
+
+  log('Tab discovery', 'ImageService', 'debug', {
+    hasVideosTab: !!videosTab,
+    isVideosActive,
+    hasImagesTab: !!imagesTab,
+    wasVideoFlow
   });
-  
-  // If we were in video mode, reload for clean state
-  if (wasVideoFlow) {
-    log('Previous flow was VIDEO mode - reloading for clean state', 'ImageService', 'info');
+
+  // Step 2: Harmonization Logic
+  if (wasVideoFlow || isVideosActive) {
+    log('Normalization required: Switching to Images tab', 'ImageService', 'info');
     
-    // Clear the flag
+    // Clear previous flag
     window.localStorage.removeItem('lastFlowMode');
-    
-    // Add human-like delay before reload
-    await sleep(500 + Math.random() * 500);
-    
-    // Reload page - this kills current context but ensures fresh state
-    window.location.reload();
-    
-    // This line never executes, but keeps code readable
-    return new Promise(() => {}); // Freeze execution
+
+    if (imagesTab) {
+      // 1. Try clicking the tab (cleaner than reload if it works)
+      await sleep(300 + Math.random() * 300);
+      log('Clicking Images tab...', 'ImageService', 'info');
+      
+      // Use humanClick if available, fallback to native click
+      if (typeof humanClick !== 'undefined') {
+        await humanClick(imagesTab);
+      } else {
+        imagesTab.click();
+      }
+      
+      // Wait for React to process transition
+      await sleep(2000);
+      
+      // Verification
+      const verifyState = imagesTab.getAttribute('data-state') === 'on' || 
+                         imagesTab.getAttribute('aria-checked') === 'true';
+                         
+      if (verifyState) {
+        log('Tab switch successful ✓', 'ImageService', 'info');
+      } else {
+        log('Tab switch failed to verify, forcing reload...', 'ImageService', 'warn');
+        window.location.reload();
+        return new Promise(() => {});
+      }
+    } else {
+      // No tab button found but we think we're in video mode? Forced reload.
+      log('Mode mismatch found but tab buttons missing - forcing reload', 'ImageService', 'warn');
+      window.location.reload();
+      return new Promise(() => {});
+    }
   }
-  
+
+  // Final check: if we are still on a video project URL, we MUST reload/redirect
+  if (window.location.href.includes('mode=video')) {
+    log('URL mode mismatch, forcing clean reload', 'ImageService', 'info');
+    // Strip params and reload
+    window.location.href = window.location.origin + window.location.pathname;
+    return new Promise(() => {});
+  }
+
   // Record current mode for next cycle
   window.localStorage.setItem('lastFlowMode', 'image');
-  
   log('Flow state is clean, proceeding to image generation', 'ImageService', 'info');
-  return; // Continue to next step
 }
 
 /**
