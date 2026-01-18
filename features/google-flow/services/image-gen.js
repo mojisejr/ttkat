@@ -131,6 +131,10 @@ async function configureImageSettings() {
   log('Configuring Google Flow settings for Image Gen...', 'ImageService', 'info');
 
   try {
+    // 🔧 REFACTOR: Safety Gate
+    // Double-check we are in Image Mode before touching settings
+    await window.FlowUtils.ensureAppMode('image');
+    
     await randomMouseWander(1, 2);
 
     // Step 1: Click tune icon
@@ -248,105 +252,11 @@ async function configureImageSettings() {
 // ============================================================================
 
 /**
- * Pre-flight check: Ensure clean state before image generation
- * 
- * Handles cases where Google Flow UI may be stuck in "Videos" tab mode:
- * 1. Checks localStorage flag (from previous automation runs)
- * 2. Mandatory DOM check for active tab (handles manual user switches)
- * 
- * If wrong mode detected:
- * - Attempts to click "Images" tab
- * - Fallback: Reloads page if UI doesn't stabilize
- * 
- * @returns {Promise<void>}
- */
-async function normalizeFlowStateBeforeImageGen() {
-  log('Pre-flight normalization check...', 'ImageService', 'debug');
-
-  const lastFlowMode = window.localStorage.getItem('lastFlowMode');
-  const wasVideoFlow = lastFlowMode === 'video';
-
-  // Step 1: DOM Detection for Active Tab
-  // Note: Tab buttons use role="radio" and data-state="on"/"off"
-  const tabs = Array.from(document.querySelectorAll('button[role="radio"]'));
-  const videosTab = tabs.find(el => el.textContent.includes('Videos'));
-  const imagesTab = tabs.find(el => el.textContent.includes('Images'));
-  
-  const isVideosActive = videosTab && (
-    videosTab.getAttribute('data-state') === 'on' || 
-    videosTab.getAttribute('aria-checked') === 'true'
-  );
-
-  log('Tab discovery', 'ImageService', 'debug', {
-    hasVideosTab: !!videosTab,
-    isVideosActive,
-    hasImagesTab: !!imagesTab,
-    wasVideoFlow
-  });
-
-  // Step 2: Harmonization Logic
-  if (wasVideoFlow || isVideosActive) {
-    log('Normalization required: Switching to Images tab', 'ImageService', 'info');
-    
-    // Clear previous flag
-    window.localStorage.removeItem('lastFlowMode');
-
-    if (imagesTab) {
-      // 1. Try clicking the tab (cleaner than reload if it works)
-      await sleep(300 + Math.random() * 300);
-      log('Clicking Images tab...', 'ImageService', 'info');
-      
-      // Use humanClick if available, fallback to native click
-      if (typeof humanClick !== 'undefined') {
-        await humanClick(imagesTab);
-      } else {
-        imagesTab.click();
-      }
-      
-      // Wait for React to process transition
-      await sleep(2000);
-      
-      // Verification
-      const verifyState = imagesTab.getAttribute('data-state') === 'on' || 
-                         imagesTab.getAttribute('aria-checked') === 'true';
-                         
-      if (verifyState) {
-        log('Tab switch successful ✓', 'ImageService', 'info');
-      } else {
-        log('Tab switch failed to verify, forcing reload...', 'ImageService', 'warn');
-        window.location.reload();
-        return new Promise(() => {});
-      }
-    } else {
-      // No tab button found but we think we're in video mode? Forced reload.
-      log('Mode mismatch found but tab buttons missing - forcing reload', 'ImageService', 'warn');
-      window.location.reload();
-      return new Promise(() => {});
-    }
-  }
-
-  // Final check: if we are still on a video project URL, we MUST reload/redirect
-  if (window.location.href.includes('mode=video')) {
-    log('URL mode mismatch, forcing clean reload', 'ImageService', 'info');
-    // Strip params and reload
-    window.location.href = window.location.origin + window.location.pathname;
-    return new Promise(() => {});
-  }
-
-  // Record current mode for next cycle
-  window.localStorage.setItem('lastFlowMode', 'image');
-  log('Flow state is clean, proceeding to image generation', 'ImageService', 'info');
-}
-
-/**
  * Handle START State (Image Mode)
  * Click "New Project" and navigate to project page
  */
 async function handleImageStart(data) {
   log('START State [IMAGE]: Starting new project sequence', 'ImageService', 'info');
-
-  // Pre-flight: Ensure clean state (reload if needed)
-  await normalizeFlowStateBeforeImageGen();
 
   window.FlowSchema.clearUploadState();
 
@@ -357,6 +267,47 @@ async function handleImageStart(data) {
 
     // Find "New Project" button
     const newProjectBtn = await _findNewProjectButton();
+
+    if (!newProjectBtn) {
+      log('New Project button not found', 'ImageService', 'error');
+      if (incrementRetry()) {
+        await sleep(2000);
+        return executeState(FLOW_STATES.START);
+      }
+      return transitionTo(FLOW_STATES.ERROR, { reason: 'New Project button not found' });
+    }
+
+    log('New Project button found', 'ImageService', 'info');
+
+    newProjectBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    await sleep(500 + Math.random() * 500);
+    await hoverBeforeClick(newProjectBtn, 300, 700);
+    await thinkingPause(1500, 3000);
+    await humanClick(newProjectBtn);
+
+    log('Button clicked, waiting for navigation and DOM...', 'ImageService', 'info');
+    
+    // 🔧 REFACTOR: Wait for Textarea to appear (Proof of Life)
+    // using findElement (imported from FlowContentScript via window.FlowUtils or global)
+    // Note: IMAGE_SELECTORS defined in this file
+    const textarea = await window.FlowUtils.findElement(IMAGE_SELECTORS.promptInput, { timeout: 15000 });
+    
+    if (!textarea) {
+        throw new Error('Project loaded but prompt input not found');
+    }
+
+    // 🔧 REFACTOR: Post-Navigation Enforcement
+    // Now that we are sure we are in the project page, ENFORCE the mode.
+    await window.FlowUtils.ensureAppMode('image');
+
+    log('Transitioning to CONFIGURE_SETTINGS', 'ImageService', 'info');
+    return transitionTo(FLOW_STATES.CONFIGURE_SETTINGS);
+
+  } catch (error) {
+    log(`handleImageStart error: ${error.message}`, 'ImageService', 'error');
+    return transitionTo(FLOW_STATES.ERROR, { reason: error.message });
+  }
+}
 
     if (!newProjectBtn) {
       log('New Project button not found', 'ImageService', 'error');

@@ -1913,12 +1913,115 @@ async function handleStartState(data) {
   }
 }
 
+/**
+ * UNIFIED MODE ENFORCEMENT (Simple + Robust)
+ * Checks current mode (URL + DOM) and switches if necessary.
+ *
+ * Strategies:
+ * 1. Detection: Check URL params vs DOM state
+ * 2. Soft Switch: Click tab button (human-like)
+ * 3. Hard Switch: Reload page with correct params
+ *
+ * @param {string} targetMode - 'image' or 'video'
+ */
+async function ensureAppMode(targetMode) {
+  log(`Ensuring App Mode: ${targetMode}`, 'FlowContentScript', 'info');
+
+  const url = window.location.href;
+  const isVideoUrl = url.includes('mode=video');
+
+  // Step 1: DOM Detection (The Truth)
+  // Note: We use querySelectorAll because these elements might appear dynamically
+  const tabs = Array.from(document.querySelectorAll('button[role="radio"]'));
+  const videosTab = tabs.find(el => el.textContent.includes('Videos'));
+  const imagesTab = tabs.find(el => el.textContent.includes('Images'));
+
+  let isVideoActive = false;
+  let isImageActive = false;
+  
+  if (videosTab) {
+      isVideoActive = videosTab.getAttribute('data-state') === 'on' ||
+                      videosTab.getAttribute('aria-checked') === 'true';
+  }
+  if (imagesTab) {
+      isImageActive = imagesTab.getAttribute('data-state') === 'on' ||
+                      imagesTab.getAttribute('aria-checked') === 'true';
+  }
+
+  // Determine current effective mode logic
+  let currentMode = 'unknown';
+  if (videosTab && imagesTab) {
+      if (isVideoActive) currentMode = 'video';
+      else if (isImageActive) currentMode = 'image';
+  } else if (isVideoUrl) {
+      currentMode = 'video';
+  } else {
+      // Without tabs or URL params, we assume default (image) but verify if we can
+      // If we see "New Project" but no tabs, it's likely the Landing Page, NOT the App Mode
+      // This function should be called AFTER entering a project.
+      currentMode = 'image'; 
+  }
+
+  log(`Mode Detection: Current=${currentMode}, Target=${targetMode}`, 'FlowContentScript', 'debug', {
+      urlVideo: isVideoUrl,
+      domVideo: isVideoActive,
+      domImage: isImageActive
+  });
+
+  if (currentMode === targetMode) {
+      log('Mode is correct ✓', 'FlowContentScript', 'info');
+      // Extra check: If URL says video but we want image, even if DOM is image, clean the URL?
+      // No, let's trust DOM. But if we are in video mode DOM and want image, we switch.
+      return;
+  }
+
+  // Step 2: Soft Switch (Click)
+  log(`Mode mismatch! Attempting soft switch to ${targetMode}...`, 'FlowContentScript', 'warn');
+  const targetTab = targetMode === 'video' ? videosTab : imagesTab;
+
+  if (targetTab) {
+      log(`Clicking ${targetMode} tab...`, 'FlowContentScript', 'info');
+      if (typeof humanClick !== 'undefined') {
+          await humanClick(targetTab);
+      } else {
+          targetTab.click();
+      }
+      
+      await sleep(2000); // Wait for React state update
+
+      // Re-verify
+      const cleanState = targetTab.getAttribute('data-state') === 'on' ||
+                         targetTab.getAttribute('aria-checked') === 'true';
+
+      if (cleanState) {
+         log('Soft switch successful ✓', 'FlowContentScript', 'info');
+         return;
+      }
+  }
+
+  // Step 3: Hard Switch (Reload/Redirect)
+  log('Soft switch failed or tabs missing. Forcing hard switch via URL...', 'FlowContentScript', 'warn');
+  
+  // Construct clean URL
+  const baseUrl = window.location.origin + window.location.pathname;
+  
+  if (targetMode === 'video') {
+      window.location.href = baseUrl + '?mode=video';
+  } else {
+      window.location.href = baseUrl; // Default is image
+  }
+  
+  // Halt execution forever while reloading
+  await new Promise(() => {});
+}
+
 // Export entry point to global scope
 if (typeof window !== 'undefined') {
   window.handleStartState = handleStartState;
   
   // 🔧 FIX v4.4: Export Utility Functions for Service Modules
   window.FlowUtils = {
+    ensureAppMode, // Added in Refactoring (Simple + Robust)
     findElementNear,
     findElement,
     findElements,
