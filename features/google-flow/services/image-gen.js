@@ -309,35 +309,6 @@ async function handleImageStart(data) {
   }
 }
 
-    if (!newProjectBtn) {
-      log('New Project button not found', 'ImageService', 'error');
-      if (incrementRetry()) {
-        await sleep(2000);
-        return executeState(FLOW_STATES.START);
-      }
-      return transitionTo(FLOW_STATES.ERROR, { reason: 'New Project button not found' });
-    }
-
-    log('New Project button found', 'ImageService', 'info');
-
-    newProjectBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    await sleep(500 + Math.random() * 500);
-    await hoverBeforeClick(newProjectBtn, 300, 700);
-    await thinkingPause(1500, 3000);
-    await humanClick(newProjectBtn);
-
-    log('Button clicked, waiting for navigation...', 'ImageService', 'info');
-    await sleep(5000);
-
-    log('Transitioning to CONFIGURE_SETTINGS', 'ImageService', 'info');
-    return transitionTo(FLOW_STATES.CONFIGURE_SETTINGS);
-
-  } catch (error) {
-    log(`handleImageStart error: ${error.message}`, 'ImageService', 'error');
-    return transitionTo(FLOW_STATES.ERROR, { reason: error.message });
-  }
-}
-
 // ============================================================================
 // NOTE: FILL_IMAGES, FILL_PROMPT, GENERATE handlers moved to SharedHandlers
 // ImageService now focuses only on Image-specific logic:
