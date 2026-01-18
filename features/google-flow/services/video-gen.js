@@ -463,6 +463,10 @@ async function handleVideoWaitResult(data) {
           // Clear keep-alive interval
           clearInterval(keepAliveInterval);
 
+          // Record video mode completion for next flow normalization
+          window.localStorage.setItem('lastFlowMode', 'video');
+          log('Video flow completed - set lastFlowMode flag', 'VideoService', 'debug');
+
           // Transition to COMPLETED
           // Changed: generatedVideoUrl -> videoUrl to match background.js field expectation
           return transitionTo(FLOW_STATES.COMPLETED, {

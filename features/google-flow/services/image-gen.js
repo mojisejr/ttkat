@@ -248,11 +248,62 @@ async function configureImageSettings() {
 // ============================================================================
 
 /**
+ * Pre-flight check: Ensure clean state before image generation
+ * 
+ * Problem: After video generation, Google Flow may remember the "videos" tab state
+ * Solution: Reload page for clean state reset if coming from video flow
+ * 
+ * Uses localStorage flag to track previous flow mode
+ * - video flow sets 'lastFlowMode' = 'video' on completion
+ * - image flow checks flag and reloads if necessary
+ * - reload provides fresh React state, clean UI, no cascade failures
+ * 
+ * @returns {Promise<void>} - Completes immediately if clean, or initiates reload
+ */
+async function normalizeFlowStateBeforeImageGen() {
+  // Check localStorage flag from previous flow
+  const lastFlowMode = window.localStorage.getItem('lastFlowMode');
+  const wasVideoFlow = lastFlowMode === 'video';
+  
+  log('Pre-flight normalization check', 'ImageService', 'debug', {
+    lastFlowMode,
+    wasVideoFlow,
+    currentUrl: window.location.href.substring(0, 100)
+  });
+  
+  // If we were in video mode, reload for clean state
+  if (wasVideoFlow) {
+    log('Previous flow was VIDEO mode - reloading for clean state', 'ImageService', 'info');
+    
+    // Clear the flag
+    window.localStorage.removeItem('lastFlowMode');
+    
+    // Add human-like delay before reload
+    await sleep(500 + Math.random() * 500);
+    
+    // Reload page - this kills current context but ensures fresh state
+    window.location.reload();
+    
+    // This line never executes, but keeps code readable
+    return new Promise(() => {}); // Freeze execution
+  }
+  
+  // Record current mode for next cycle
+  window.localStorage.setItem('lastFlowMode', 'image');
+  
+  log('Flow state is clean, proceeding to image generation', 'ImageService', 'info');
+  return; // Continue to next step
+}
+
+/**
  * Handle START State (Image Mode)
  * Click "New Project" and navigate to project page
  */
 async function handleImageStart(data) {
   log('START State [IMAGE]: Starting new project sequence', 'ImageService', 'info');
+
+  // Pre-flight: Ensure clean state (reload if needed)
+  await normalizeFlowStateBeforeImageGen();
 
   window.FlowSchema.clearUploadState();
 
