@@ -464,9 +464,10 @@ async function handleVideoWaitResult(data) {
           clearInterval(keepAliveInterval);
 
           // Transition to COMPLETED
+          // Changed: generatedVideoUrl -> videoUrl to match background.js field expectation
           return transitionTo(FLOW_STATES.COMPLETED, {
             flowProjectUrl,
-            generatedVideoUrl
+            videoUrl: generatedVideoUrl
           });
         }
 

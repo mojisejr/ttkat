@@ -797,6 +797,17 @@ async function handleVideoProjectCompleted(data) {
   console.log('[VideoController] Video completed:', data);
   const { productId, videoUrl } = data;
 
+  // 🔧 Defensive validation: Ensure videoUrl exists
+  if (!videoUrl) {
+    console.error('[VideoController] ❌ CRITICAL: videoUrl is undefined or null!', {
+      productId,
+      receivedData: data
+    });
+    // Continue anyway to update state, but log the issue
+  } else {
+    console.log('[VideoController] ✅ videoUrl received:', videoUrl.substring(0, 100));
+  }
+
   try {
     // Update Product
     const products = await storageGet(STORAGE_KEYS.PRODUCTS);
@@ -807,6 +818,16 @@ async function handleVideoProjectCompleted(data) {
       product.videoUrl = videoUrl;
       product.videoCreatedAt = Date.now();
       await storageSet({ [STORAGE_KEYS.PRODUCTS]: productList });
+      
+      // 🔧 Confirmation logging
+      console.log('[VideoController] ✅ Product updated successfully:', {
+        productId,
+        productName: product.name?.substring(0, 30),
+        hasVideoUrl: !!product.videoUrl,
+        videoUrlPreview: product.videoUrl?.substring(0, 100)
+      });
+    } else {
+      console.error('[VideoController] ❌ Product not found:', productId);
     }
 
     // Update State
