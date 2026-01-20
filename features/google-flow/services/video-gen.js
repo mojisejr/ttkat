@@ -276,7 +276,45 @@ async function configureVideoSettings() {
     await humanClick(tuneButton);
     await sleep(2000); // Wait for menu animation
 
-    // 2. Find "Veo 3.1 - Quality" option in the menu
+    // 🔧 FIX v4.5: Open Model Combobox First (2-Step Interaction)
+    log('Step 2: Searching for Model Selector inside Settings Panel...', 'VideoService', 'debug');
+    
+    let modelSelector = null;
+    const startSearch = Date.now();
+    
+    // Attempt to find the Model Selector (Combobox) that is visible
+    while (Date.now() - startSearch < 3000) {
+        const visibleComboboxes = Array.from(document.querySelectorAll('button[role="combobox"]'))
+            .filter(el => {
+                const rect = el.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0 && 
+                       window.getComputedStyle(el).visibility === 'visible';
+            });
+            
+        // Heuristic: The model selector usually contains the current model name (Veo/Imagen)
+        modelSelector = visibleComboboxes.find(el => {
+            const text = el.textContent || '';
+            return text.includes('Veo') || text.includes('Imagen');
+        });
+        
+        // Fallback: If only a few comboboxes, pick the first one (usually Model is top)
+        if (!modelSelector && visibleComboboxes.length > 0 && visibleComboboxes.length < 5) {
+            modelSelector = visibleComboboxes[0];
+        }
+
+        if (modelSelector) break;
+        await sleep(500);
+    }
+
+    if (modelSelector) {
+         log(`Found Model Selector [${modelSelector.textContent.trim()}], clicking to open options...`, 'VideoService', 'info');
+         await humanClick(modelSelector);
+         await sleep(1000); // Wait for dropdown options
+    } else {
+         log('⚠️ Model Selector combobox not explicitly found. Trying blind search for options...', 'VideoService', 'warn');
+    }
+
+    // 3. Find "Veo 3.1 - Quality" option in the menu (now exposed)
     const qualityOptions = Array.from(document.querySelectorAll('button, [role="option"], [role="menuitem"]'))
       .filter(el => {
         const text = el.textContent || '';
@@ -284,16 +322,30 @@ async function configureVideoSettings() {
       });
 
     if (qualityOptions.length === 0) {
-      log('Veo 3.1 - Quality option not found in menu', 'VideoService', 'warn');
-      // Try closing the menu
+      log('❌ Veo 3.1 - Quality option not found in menu. (Selector/Menu failed to open?)', 'VideoService', 'error');
+      
+      // Dump UI state for debugging
+      const visibleTexts = Array.from(document.querySelectorAll('button[role="combobox"], [role="option"]'))
+          .filter(el => el.offsetWidth > 0)
+          .map(el => el.textContent.trim())
+          .join(' | ');
+      log(`Debug UI Dump: ${visibleTexts.substring(0, 200)}...`, 'VideoService', 'debug');
+
+      // Attempt clean exit: Click Tune again to close
       await humanClick(tuneButton);
       return false;
     }
 
     const qualityOption = qualityOptions[0];
-    log(`Found "${qualityOption.textContent.trim()}", selecting...`, 'VideoService', 'info');
-    await humanClick(qualityOption);
-    await sleep(2000); // Wait for selection to apply
+    
+    // Check if already selected
+    if (qualityOption.getAttribute('aria-selected') === 'true') {
+        log('Veo 3.1 - Quality is already selected.', 'VideoService', 'info');
+    } else {
+        log(`Found target option "${qualityOption.textContent.trim()}", selecting...`, 'VideoService', 'info');
+        await humanClick(qualityOption);
+        await sleep(2000); // Wait for selection to apply
+    }
 
     log('✅ Video settings configured: Veo 3.1 - Quality', 'VideoService', 'info');
     return true;
