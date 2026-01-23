@@ -97,7 +97,7 @@ function isValidTransition(from, to) {
     [FLOW_STATES.SWITCH_MODE]: [FLOW_STATES.CONFIGURE_SETTINGS, FLOW_STATES.ERROR],
     // Common Endpoints
     [FLOW_STATES.WAIT_RESULT]: [FLOW_STATES.COMPLETED, FLOW_STATES.ERROR],
-    [FLOW_STATES.COMPLETED]: [FLOW_STATES.IDLE],
+    [FLOW_STATES.COMPLETED]: [FLOW_STATES.IDLE, FLOW_STATES.SWITCH_MODE], // Allow chaining to Video Mode
     [FLOW_STATES.ERROR]: [FLOW_STATES.IDLE]
   };
 
@@ -806,6 +806,48 @@ async function handleWaitResultState(data) {
  */
 async function handleCompletedState(data) {
   log('COMPLETED State', 'FlowStateMachine', 'info', data);
+
+  // --------------------------------------------------------------------------
+  // CHAINED FLOW: Chaining Image -> Video (Product-Level Unified Flow)
+  // --------------------------------------------------------------------------
+  if (currentMode === 'image' && currentProduct?.videoPrompt && data.generatedImageUrl) {
+      log('🔗 Chain Start: Image finish, transitioning to Video flow', 'FlowStateMachine');
+      
+      // 1. Notify background to save intermediate result (but HOLD the queue)
+      if (typeof chrome !== 'undefined' && chrome.runtime) {
+          chrome.runtime.sendMessage({
+            action: 'FLOW_IMAGE_PARTIAL_COMPLETED', // New action: Save Iamge, Don't Close
+            productId: currentProduct.id,
+            state: 'PARTIAL_COMPLETED',
+            flowProjectUrl: data.flowProjectUrl,
+            generatedImageUrl: data.generatedImageUrl
+          });
+      }
+
+      // 2. Prepare for Video Flow
+      const product = getCurrentProduct();
+      product.generatedImageUrl = data.generatedImageUrl; // Memory Injection for Video Gen
+      setCurrentProduct(product);
+      
+      currentMode = 'video';
+      reuseProject = true; // Use same tab/project
+
+      // 3. Clear upload state (Critical: Remove old image flags so Video Upload can run)
+      if (window.FlowSchema && typeof window.FlowSchema.clearUploadState === 'function') {
+          window.FlowSchema.clearUploadState();
+          log('Cleaned upload state for video phase', 'FlowStateMachine', 'debug');
+      }
+
+      // 4. Verification Checkpoint (Optional but Recommended)
+      await sleep(1000); 
+
+      // 5. Jump to Switch Mode
+      return transitionTo(FLOW_STATES.SWITCH_MODE);
+  }
+
+  // --------------------------------------------------------------------------
+  // NORMAL COMPLETION (Video Finished OR Image Only)
+  // --------------------------------------------------------------------------
 
   // Send completion message to background
   if (typeof chrome !== 'undefined' && chrome.runtime) {
