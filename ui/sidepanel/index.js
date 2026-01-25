@@ -111,6 +111,33 @@ function switchTab(tabName) {
 }
 
 // ============================================================================
+// PHASE 3: HEADER STATS (PIPELINE COCKPIT)
+// ============================================================================
+
+/**
+ * Update global header stats badges
+ * @param {Object} stats - Stats object { products, images, videos }
+ */
+function updateHeaderStats(stats = { products: 0, images: 0, videos: 0 }) {
+  const elProducts = document.getElementById('badge-count-products');
+  const elImages = document.getElementById('badge-count-images');
+  const elVideos = document.getElementById('badge-count-videos');
+
+  if (elProducts) elProducts.textContent = stats.products;
+  if (elImages) elImages.textContent = stats.images;
+  if (elVideos) elVideos.textContent = stats.videos;
+
+  // Add subtle animation class (blink)
+  const badgeContainer = document.getElementById('pipeline-stats');
+  if (badgeContainer) {
+    badgeContainer.classList.add('pulse');
+    setTimeout(() => badgeContainer.classList.remove('pulse'), 500);
+  }
+  
+  log('Header stats updated', 'SidePanel', 'info', stats);
+}
+
+// ============================================================================
 // STATUS DISPLAY
 // ============================================================================
 
@@ -1249,6 +1276,9 @@ async function initSidePanel() {
   if (components.characterUpload) {
     await components.characterUpload.loadFromStorage();
   }
+
+  // Phase 3.1: Dummy Stats Wiring (Test Render)
+  updateHeaderStats({ products: 120, images: 45, videos: 12 });
 
   log('='.repeat(50), 'SidePanel', 'info');
   log('Side Panel Ready ✓', 'SidePanel', 'info');

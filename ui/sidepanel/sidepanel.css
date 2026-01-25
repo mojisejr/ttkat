@@ -57,17 +57,85 @@ body {
 /* Header - Top Fixed Shell */
 .sidepanel-header {
   flex: 0 0 auto;
-  padding: 16px;
+  padding: 12px 16px; /* Reduced vertical padding */
   background: rgba(9, 9, 11, 0.8); /* Semi-transparent base */
   backdrop-filter: var(--backdrop-blur);
   border-bottom: 1px solid var(--border-color);
   z-index: var(--z-header);
 }
 
-.sidepanel-header h1 {
-  font-size: 18px;
-  font-weight: 600;
+.header-top {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
+
+.sidepanel-header h1 {
+  font-size: 14px; /* Slightly smaller for compact feel */
+  font-weight: 600;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Phase 3.1: Pipeline Stats Badges */
+.pipeline-stats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  background: var(--surface-color);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+}
+
+.stat-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 4px;
+  border: 1px solid transparent;
+  transition: all 0.2s;
+  cursor: help;
+  flex: 1;
+  justify-content: center;
+}
+
+.stat-badge:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-color);
+}
+
+.stat-icon {
+  font-size: 14px;
+  opacity: 0.8;
+}
+
+.stat-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums; /* Monospaced numbers */
+}
+
+/* Badge active states (colors) */
+.stat-badge[data-status="active"] .stat-count {
+  color: var(--primary-color);
+}
+
+.stat-badge[data-status="success"] .stat-count {
+  color: var(--success-color);
+}
+
+.stat-divider {
+  color: var(--border-color);
+  font-size: 10px;
+  font-weight: 300;
+}
+
 
 /* Tab Navigation */
 .tab-nav {
