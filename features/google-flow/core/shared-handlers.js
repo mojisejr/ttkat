@@ -76,59 +76,9 @@ async function handleFillImages(data) {
 
   // VIDEO MODE: Upload only First Frame (single image)
   if (mode === 'video') {
-    // Data Integrity Check: Video MUST use generatedImageUrl
-    if (!product.generatedImageUrl) {
-      log('[Video Mode] ERROR: No generatedImageUrl found - cannot proceed', 'SharedHandlers', 'error', {
-        hasCharacterImage: !!product.characterImageUrl,
-        hasImageUrl: !!product.imageUrl
-      });
-      return transitionTo(FLOW_STATES.ERROR, { 
-        reason: 'Video mode requires generatedImageUrl (from previous Image generation)' 
-      });
-    }
-
-    // UI State Verification: Check for swap_horiz button (confirms Frames to Video UI)
-    log('[Video Mode] Verifying UI state (checking for swap_horiz button)...', 'SharedHandlers', 'debug');
-    const swapButton = await findElement('button:has(i.google-symbols)', { 
-      timeout: 3000, 
-      iconText: 'swap_horiz' 
-    });
-    
-    if (!swapButton) {
-      log('[Video Mode] WARNING: swap_horiz button not found - may not be in Frames to Video UI', 'SharedHandlers', 'warn');
-      // Continue anyway but log for debugging
-    } else {
-      log('[Video Mode] UI verification passed: swap_horiz button found', 'SharedHandlers', 'info');
-    }
-
-    if (!uploadedImages.firstFrame) {
-      log('[Video Mode] Uploading First Frame (generatedImageUrl)...', 'SharedHandlers', 'info', {
-        imageUrl: product.generatedImageUrl.substring(0, 80)
-      });
-
-      try {
-        // Use generatedImageUrl for Video Mode (First Frame)
-        // 🔧 FIX v4.0: Use VideoService.uploadStartFrame (Targeted Slot Logic) instead of direct index 0
-        log('[Video Mode] Delegating upload to VideoService.uploadStartFrame...', 'SharedHandlers', 'debug');
-        await window.VideoService.uploadStartFrame(product.generatedImageUrl);
-        
-        uploadedImages.firstFrame = true;
-        window.FlowSchema.setUploadedImages(uploadedImages);
-        log('[Video Mode] First Frame upload marked complete', 'SharedHandlers', 'info');
-      } catch (error) {
-        log(`[Video Mode] First Frame upload failed: ${error.message}`, 'SharedHandlers', 'error');
-        if (incrementRetry()) {
-          await sleep(2000);
-          return executeState(FLOW_STATES.FILL_IMAGES);
-        }
-        return transitionTo(FLOW_STATES.ERROR, { reason: 'First Frame upload failed' });
-      }
-    }
-
-    // CRITICAL: Terminate immediately after first frame upload (Video only needs 1 image)
-    await sleep(1000 + Math.random() * 1500);
-    log('[Video Mode] First Frame upload complete, proceeding to FILL_PROMPT', 'SharedHandlers', 'info');
-    return transitionTo(FLOW_STATES.FILL_PROMPT);
+    // Phase 3: Service Alignment - Delegate to VideoService
+    log('[Video Mode] Delegating FILL_IMAGES to VideoService.handleVideoFillImages', 'SharedHandlers', 'info');
+    return window.VideoService.handleVideoFillImages(data);
   }
 
   // IMAGE MODE: Upload 2 images (character + product)

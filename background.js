@@ -329,14 +329,57 @@ async function openFlowTab(product) {
   }
 }
 
+// --------------------------------------------------------------------------
+// CHAINED FLOW HANDLERS (New)
+// --------------------------------------------------------------------------
+
+/**
+ * Handle FLOW_IMAGE_PARTIAL_COMPLETED
+ * Saves the intermediate image URL but does NOT complete the product or move queue
+ * This keeps the tab open for the Video phase
+ */
+async function handleFlowImagePartialCompleted(data) {
+  const { productId, flowProjectUrl, generatedImageUrl } = data;
+  console.log('[FlowController] Image Phase Completed (Chain Active):', productId);
+
+  try {
+    const products = await storageGet(STORAGE_KEYS.PRODUCTS);
+    const productList = products[STORAGE_KEYS.PRODUCTS] || [];
+    const product = productList.find(p => p.id === productId);
+
+    if (product) {
+      // Update with Image Data only
+      if (flowProjectUrl) product.flowProjectUrl = flowProjectUrl;
+      if (generatedImageUrl) product.generatedImageUrl = generatedImageUrl;
+      
+      product.flowStatus = 'image_completed_processing_video'; // Intermediate status
+
+      await storageSet({
+        [STORAGE_KEYS.PRODUCTS]: productList
+      });
+
+      console.log('[FlowController] Product updated with Image URL, waiting for Video...');
+    
+      // OPTIONAL: Notify side panel of progress
+      notifySidePanel('FLOW_PRODUCT_UPDATE', { 
+         productId, 
+         status: 'Generating Video...',
+         generatedImageUrl 
+      });
+    }
+  } catch (error) {
+    console.error('[FlowController] Error saving partial image state:', error);
+  }
+}
+
 /**
  * Handle FLOW_PROJECT_COMPLETED message
- * @param {Object} data - Message data with URLs
+ * @param {Object} data - Completion data
  */
 async function handleFlowProjectCompleted(data) {
   console.log('[FlowController] Flow project completed:', data);
 
-  const { productId, flowProjectUrl, generatedImageUrl } = data;
+  const { productId, flowProjectUrl, generatedImageUrl, videoUrl } = data; // Added videoUrl
 
   try {
     // Update product
@@ -347,10 +390,11 @@ async function handleFlowProjectCompleted(data) {
     console.log('[FlowController] Completing product:', productId, product?.name);
 
     if (product) {
-      // Always update with the latest results from Stage 1
+      // Always update with the latest results from Stage 1 & 2
       if (flowProjectUrl) product.flowProjectUrl = flowProjectUrl;
       if (generatedImageUrl) product.generatedImageUrl = generatedImageUrl;
-      
+      if (videoUrl) product.videoUrl = videoUrl; // Save Video URL
+
       product.flowCreatedAt = product.flowCreatedAt || Date.now();
       product.flowStatus = 'completed';
 
@@ -361,7 +405,8 @@ async function handleFlowProjectCompleted(data) {
       console.log('[FlowController] Product updated successfully (COMPLETED)', {
         productId,
         hasUrl: !!product.flowProjectUrl,
-        hasImage: !!product.generatedImageUrl
+        hasImage: !!product.generatedImageUrl,
+        hasVideo: !!product.videoUrl
       });
     }
 
@@ -382,6 +427,7 @@ async function handleFlowProjectCompleted(data) {
       productName: product?.name || 'Unknown',
       flowProjectUrl: flowProjectUrl,
       generatedImageUrl: generatedImageUrl,
+      videoUrl: videoUrl,
       completed: completed.length,
       total: completed.length + queue.length
     });
@@ -1126,15 +1172,41 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // 🔧 FIX: Unified Message Router for Video Completion
+  // Routes to FlowController (if chained) or VideoController (legacy)
   if (message.action === 'VIDEO_PROJECT_COMPLETED') {
-    sendResponse({ success: true });
-    handleVideoProjectCompleted(message);
+    sendResponse({ success: true }); // Ack immediately
+    (async () => {
+      try {
+        const flowState = await getFlowAutomationState();
+        // Check if Flow Automation is running and if the completed video belongs to the current flow product
+        if (flowState && flowState.isRunning && flowState.current === message.productId) {
+           console.log('[Background] 🔀 Routing VIDEO_PROJECT_COMPLETED to FlowController (Chained Flow)');
+           await handleFlowProjectCompleted(message);
+        } else {
+           // Default to Legacy Video Automation
+           console.log('[Background] 🔀 Routing VIDEO_PROJECT_COMPLETED to VideoController (Legacy)');
+           await handleVideoProjectCompleted(message);
+        }
+      } catch (err) {
+         console.error('[Background] Error routing VIDEO_PROJECT_COMPLETED:', err);
+      }
+    })();
     return true;
   }
 
   if (message.action === 'VIDEO_PROJECT_ERROR') {
     sendResponse({ success: true });
     handleVideoProjectError(message);
+    return true;
+  }
+
+  // Phase 4.1: Handle Image Partial Completion (Chained Flow)
+  if (message.action === 'FLOW_IMAGE_PARTIAL_COMPLETED') {
+    sendResponse({ success: true });
+    handleFlowImagePartialCompleted(message).catch(err => {
+      console.error('[Background] Error in partial completion handler:', err);
+    });
     return true;
   }
 
@@ -1151,6 +1223,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
     return true;
   }
+
+
 
   if (message.action === 'FLOW_PROJECT_ERROR') {
     // Fire-and-forget: Long-running operation, don't block message channel

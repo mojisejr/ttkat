@@ -187,6 +187,23 @@ async function switchMode(targetMode) {
        // Increased wait for mode switch transition - frames to video mode can be heavy
        log('Waiting for mode transition to settle...', 'VideoService', 'debug');
        await sleep(3000); 
+
+       // Verification (Enhanced Robustness)
+       if (targetMode === 'Frames to Video') {
+           log('Verifying Frames to Video UI (checking for Add Frame button near prompt)...', 'VideoService', 'debug');
+           try {
+               const frameBtn = await window.FlowUtils.findElementNear(
+                   VIDEO_SELECTORS.addFrameButton, 
+                   'textarea#PINHOLE_TEXT_AREA_ELEMENT_ID', 
+                   { timeout: 3000 }
+               );
+               if (frameBtn) {
+                   log('✅ Frames to Video UI Verified.', 'VideoService', 'info');
+               } else {
+                   log('⚠️ Verification Warning: Add Frame button not found immediately.', 'VideoService', 'warn');
+               }
+           } catch (e) { /* ignore verification error */ }
+       }
        
        return true;
     } else {
@@ -444,6 +461,47 @@ async function handleSwitchModeState(data) {
 }
 
 /**
+ * FILL_IMAGES State Handler - VIDEO FLOW (Service Alignment)
+ * Uploads First Frame using generatedImageUrl
+ * @param {Object} data - State data
+ * @returns {Promise<void>}
+ */
+async function handleVideoFillImages(data) {
+  log('FILL_IMAGES State [VIDEO]: Uploading First Frame', 'VideoService', 'info');
+  
+  const product = getCurrentProduct();
+  if (!product) return transitionTo(FLOW_STATES.ERROR, { reason: 'No product set' });
+  
+  // Data Hand-over Check
+  if (!product.generatedImageUrl) {
+      log('❌ Critical: Video mode requires generatedImageUrl (from previous Image generation)', 'VideoService', 'error');
+      return transitionTo(FLOW_STATES.ERROR, { reason: 'Video mode requires generatedImageUrl' });
+  }
+
+  try {
+      // Direct call to uploadStartFrame (skip "find image" search, use passed data)
+      log('Using handed-over generatedImageUrl for Start Frame...', 'VideoService', 'info');
+      await uploadStartFrame(product.generatedImageUrl);
+      
+      // Video only needs 1 frame (Start Frame) for Image-to-Video
+      log('First Frame upload complete. Transitioning to FILL_PROMPT.', 'VideoService', 'info');
+      
+      // Artificial pause for human-like pacing
+      await sleep(1500);
+      
+      return transitionTo(FLOW_STATES.FILL_PROMPT);
+      
+  } catch (error) {
+      log(`handleVideoFillImages error: ${error.message}`, 'VideoService', 'error');
+      if (incrementRetry()) {
+          await sleep(2000);
+          return executeState(FLOW_STATES.FILL_IMAGES);
+      }
+      return transitionTo(FLOW_STATES.ERROR, { reason: error.message });
+  }
+}
+
+/**
  * WAIT_VIDEO_RESULT State Handler
  * Poll for generated video and extract URL
  * @param {Object} data - State data
@@ -564,6 +622,7 @@ window.VideoService = {
   // State Handlers
   handleVideoStart: handleVideoStartState,
   handleSwitchMode: handleSwitchModeState,
+  handleVideoFillImages,
   handleVideoWaitResult
 };
 
